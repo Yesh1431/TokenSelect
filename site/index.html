@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TokenSelect Report</title>
+  <meta name="description" content="Benchmark results: token usage, cost, latency and quality by model.">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">TokenSelect</a>
+    <nav>
+      <a href="#/" data-nav="runs">Runs</a>
+      <a href="#/models" data-nav="models">Models</a>
+    </nav>
+    <button class="theme-toggle" type="button" aria-label="Toggle light/dark theme">Theme</button>
+  </header>
+  <main id="app" aria-live="polite">
+    <p class="muted">Loading…</p>
+  </main>
+  <footer class="footer">
+    <span id="generated"></span>
+  </footer>
+</body>
+</html>

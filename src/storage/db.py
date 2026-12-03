@@ -1,79 +1,104 @@
-"""Database connection and session management."""
+"""Database connection and session management.
+
+The backend is chosen by the ``DATABASE_URL`` environment variable
+(e.g. ``postgresql://user:pass@host:5432/tokenselect``). When unset, a local
+SQLite file (./tokenselect.db) is used.
+"""
 
 import os
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
+from contextlib import contextmanager
+from typing import Iterator, Optional
+
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
 from .models import Base
+
+DEFAULT_DATABASE_URL = "sqlite:///./tokenselect.db"
 
 
 def get_database_url() -> str:
-    """Build database URL from environment or config."""
-    db_user = os.getenv('DB_USER', 'postgres')
-    db_password = os.getenv('DB_PASSWORD', 'postgres')
-    db_host = os.getenv('DB_HOST', 'localhost')
-    db_port = os.getenv('DB_PORT', '5432')
-    db_name = os.getenv('DB_NAME', 'tokenselect')
-
-    return f"postgresql://{db_user}:{db_password}@{db_host}:{db_port}/{db_name}"
+    """Resolve the database URL from the environment."""
+    return os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
 
 
-def get_sqlite_url() -> str:
-    """Get SQLite URL for local development/testing."""
-    return "sqlite:///./tokenselect.db"
+def _enable_sqlite_foreign_keys(engine: Engine) -> None:
+    @event.listens_for(engine, "connect")
+    def _set_pragma(dbapi_connection, _record):  # pragma: no cover - trivial
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
 
 class Database:
-    """Database manager class."""
+    """Database manager."""
 
-    def __init__(self, use_sqlite: bool = True):
-        self.use_sqlite = use_sqlite
-        self.engine = None
-        self.SessionLocal = None
+    def __init__(self, url: Optional[str] = None):
+        self._url = url
+        self.engine: Optional[Engine] = None
+        self.SessionLocal: Optional[sessionmaker] = None
 
-    def connect(self):
-        """Initialize database connection."""
-        if self.use_sqlite:
-            url = get_sqlite_url()
-        else:
-            url = get_database_url()
+    @property
+    def url(self) -> str:
+        return self._url or get_database_url()
 
-        self.engine = create_engine(
-            url,
-            echo=os.getenv('SQL_ECHO', 'false').lower() == 'true'
-        )
+    def connect(self, url: Optional[str] = None) -> "Database":
+        """Initialize (or re-initialize) the database connection."""
+        if url:
+            self._url = url
+        if self.engine is not None:
+            self.engine.dispose()
+
+        kwargs = {"echo": os.getenv("SQL_ECHO", "false").lower() == "true"}
+        if self.url.startswith("sqlite"):
+            kwargs["connect_args"] = {"check_same_thread": False}
+            if ":memory:" in self.url or self.url == "sqlite://":
+                from sqlalchemy.pool import StaticPool
+                kwargs["poolclass"] = StaticPool
+
+        self.engine = create_engine(self.url, **kwargs)
+        if self.url.startswith("sqlite"):
+            _enable_sqlite_foreign_keys(self.engine)
         self.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self.engine)
         return self
 
-    def create_tables(self):
-        """Create all database tables."""
-        if self.engine:
-            Base.metadata.create_all(bind=self.engine)
+    def create_tables(self) -> "Database":
+        if self.engine is None:
+            self.connect()
+        Base.metadata.create_all(bind=self.engine)
         return self
 
     def get_session(self) -> Session:
-        """Get a new database session."""
-        if not self.SessionLocal:
+        if self.SessionLocal is None:
             self.connect()
         return self.SessionLocal()
 
-    def close(self):
-        """Close database connection."""
-        if self.engine:
+    @contextmanager
+    def session_scope(self) -> Iterator[Session]:
+        session = self.get_session()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    def close(self) -> None:
+        if self.engine is not None:
             self.engine.dispose()
 
 
 # Global database instance
-db = Database(use_sqlite=True)
+db = Database()
 
 
-def init_db():
-    """Initialize database with tables."""
-    db.connect().create_tables()
+def init_db(url: Optional[str] = None) -> Database:
+    """Connect and create tables."""
+    db.connect(url).create_tables()
     return db
 
 
-def get_db() -> Session:
-    """Dependency for FastAPI to get database session."""
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency yielding a session."""
     session = db.get_session()
     try:
         yield session

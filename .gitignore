@@ -40,3 +40,6 @@ htmlcov/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local agent settings
+.claude/settings.local.json

@@ -1,0 +1,54 @@
+import asyncio
+import json
+
+import httpx
+
+from src.benchmarks import BenchmarkRunner
+from src.connectors import GenericHTTPConnector
+from src.export import export_all
+from src.storage import repository
+
+from .conftest import make_transport, openai_body
+
+MODEL = {'model_id': 'fake', 'provider': 'Fake', 'model_name': 'fake-1', 'auth_type': 'bearer',
+         'auth_env_var': 'SECRET_ENV_NAME', 'endpoint_url': 'https://internal.corp/v1/chat',
+         'retry_count': 0, 'pricing_input_per_1k': 1.0, 'pricing_output_per_1k': 1.0}
+
+
+def seed(session, monkeypatch):
+    monkeypatch.setenv('SECRET_ENV_NAME', 'k')
+    transport = make_transport(lambda p, r: httpx.Response(200, json=openai_body('Paris is the answer', 10, 5)))
+    runner = BenchmarkRunner(session, connector_builder=lambda c: GenericHTTPConnector(
+        c, client=httpx.AsyncClient(transport=transport)))
+    return asyncio.run(runner.run_benchmark('geo', [
+        {'prompt_text': 'Top secret prompt', 'expected_output': 'Paris'}], [MODEL]))
+
+
+def test_export_shape_and_privacy_defaults(session, tmp_path, monkeypatch):
+    run_id = seed(session, monkeypatch)
+    index = export_all(session, tmp_path, label='demo data')
+
+    assert index['label'] == 'demo data'
+    assert index['runs'][0]['run_id'] == run_id
+    assert index['runs'][0]['best_balanced'] == 'fake'
+
+    blob = ''.join(p.read_text() for p in tmp_path.rglob('*.json'))
+    for private in ('internal.corp', 'SECRET_ENV_NAME', 'Top secret prompt', 'Paris is the answer'):
+        assert private not in blob
+
+    run = json.loads((tmp_path / 'runs' / f'{run_id}.json').read_text())
+    assert run['comparison'][0]['model_id'] == 'fake'
+    assert run['recommendation']['recommendations']['best_quality']['model_id'] == 'fake'
+    assert run['prompts'][0]['has_expected_output'] is True
+
+
+def test_export_with_responses_and_run_filter(session, tmp_path, monkeypatch):
+    run_id = seed(session, monkeypatch)
+    seed(session, monkeypatch)
+    index = export_all(session, tmp_path, run_ids=[run_id], include_responses=True)
+    assert [r['run_id'] for r in index['runs']] == [run_id]
+    run = json.loads((tmp_path / 'runs' / f'{run_id}.json').read_text())
+    assert run['results'][0]['response_text'] == 'Paris is the answer'
+    assert run['prompts'][0]['prompt_text'] == 'Top secret prompt'
+    assert len(list((tmp_path / 'runs').iterdir())) == 1
+    assert repository.get_model(session, 'fake') is not None

@@ -1,8 +1,13 @@
 """Database models for TokenSelect platform."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship, declarative_base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
 
 Base = declarative_base()
 
@@ -18,17 +23,21 @@ class Model(Base):
     active_flag = Column(Boolean, default=True)
     endpoint_url = Column(String)
     http_method = Column(String, default='POST')
-    auth_type = Column(String, default='api_key')
+    auth_type = Column(String, default='bearer')
+    auth_env_var = Column(String)  # name of env var holding the key; raw keys are never stored
     request_format = Column(String, default='openai_compatible')
-    response_text_path = Column(String, default='choices.0.message.content')
-    usage_input_path = Column(String, default='usage.prompt_tokens')
-    usage_output_path = Column(String, default='usage.completion_tokens')
+    request_template = Column(Text)  # JSON template for custom_json; supports {{prompt}} / {{model}}
+    # Response paths: NULL means "use the defaults for request_format" (see connectors/http_connector.py)
+    response_text_path = Column(String)
+    usage_input_path = Column(String)
+    usage_output_path = Column(String)
+    usage_total_path = Column(String)
     context_window = Column(Integer)
     timeout_seconds = Column(Integer, default=60)
     retry_count = Column(Integer, default=2)
     pricing_input_per_1k = Column(Float)
     pricing_output_per_1k = Column(Float)
-    last_updated = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    last_updated = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     requests = relationship('ModelRequest', back_populates='model')
     recommendations = relationship('Recommendation', back_populates='model')
@@ -44,7 +53,7 @@ class Prompt(Base):
     task_type = Column(String)
     prompt_text = Column(Text, nullable=False)
     expected_output = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     requests = relationship('ModelRequest', back_populates='prompt')
 
@@ -56,7 +65,7 @@ class BenchmarkRun(Base):
     run_id = Column(String, primary_key=True)
     benchmark_name = Column(String, nullable=False)
     task_type = Column(String)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
     created_by = Column(String)
     status = Column(String, default='pending')
 
@@ -81,8 +90,9 @@ class ModelRequest(Base):
     response_text = Column(Text)
     status = Column(String, default='success')
     quality_score = Column(Float)
+    tokens_estimated = Column(Boolean, default=False)
     error_message = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     benchmark_run = relationship('BenchmarkRun', back_populates='requests')
     prompt = relationship('Prompt', back_populates='requests')
@@ -100,7 +110,7 @@ class Recommendation(Base):
     recommendation_type = Column(String)  # 'best_quality', 'best_cost', 'best_speed', 'best_balanced'
     reason = Column(Text)
     overall_score = Column(Float)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     benchmark_run = relationship('BenchmarkRun', back_populates='recommendations')
     model = relationship('Model', back_populates='recommendations')

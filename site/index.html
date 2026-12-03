@@ -4,19 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TokenSelect Report</title>
-  <meta name="description" content="Benchmark results: token usage, cost, latency and quality by model.">
+  <meta name="description" content="Free open models vs frontier models: context windows, context use, token usage, latency and accuracy.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#/">TokenSelect</a>
-    <nav>
+    <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true"></span>TokenSelect</a>
+    <nav class="tabs" aria-label="Sections">
       <a href="#/" data-nav="runs">Runs</a>
       <a href="#/models" data-nav="models">Models</a>
     </nav>
-    <button class="theme-toggle" type="button" aria-label="Toggle light/dark theme">Theme</button>
+    <span id="live-badge" class="live-badge" hidden>Live</span>
+    <button class="btn btn-ghost btn-sm theme-toggle" type="button" aria-label="Switch light or dark theme">Dark</button>
   </header>
   <main id="app" aria-live="polite">
     <p class="muted">Loading…</p>

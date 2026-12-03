@@ -35,6 +35,15 @@ FORMAT_DEFAULTS = {
 }
 
 RETRYABLE_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
+MAX_RETRY_AFTER = 60.0  # seconds; caps a server's Retry-After so a run can't stall for long
+
+
+def _retry_after_seconds(resp: httpx.Response) -> Optional[float]:
+    value = resp.headers.get('retry-after')
+    try:
+        return max(0.0, float(value)) if value is not None else None
+    except ValueError:
+        return None  # HTTP-date form: fall back to exponential backoff
 
 
 class EndpointConfigError(ValueError):
@@ -142,12 +151,12 @@ class GenericHTTPConnector(BaseConnector):
 
     def normalize_response(self, raw: Any, prompt: str, model: str, latency_ms: float) -> ModelResponse:
         text = get_path(raw, self._path('response_text_path'))
+        finish = get_path(raw, self._path('finish_reason_path'))
         if text is None:
-            return ModelResponse.error(
-                model, self.provider_name,
-                f"response_text_path '{self._path('response_text_path')}' not found in response",
-                latency_ms,
-            )
+            message = f"response_text_path '{self._path('response_text_path')}' not found in response"
+            if finish == 'length':  # e.g. a reasoning model spent max_tokens before answering
+                message = 'No answer: hit max_tokens before any output (finish_reason=length)'
+            return ModelResponse.error(model, self.provider_name, message, latency_ms)
         text = text if isinstance(text, str) else json.dumps(text)
 
         input_tokens = get_int(raw, self._path('usage_input_path'))
@@ -161,7 +170,6 @@ class GenericHTTPConnector(BaseConnector):
         if total_tokens is None or estimated:
             total_tokens = input_tokens + output_tokens
 
-        finish = get_path(raw, self._path('finish_reason_path'))
         return ModelResponse(
             response_text=text,
             input_tokens=input_tokens,
@@ -200,6 +208,7 @@ class GenericHTTPConnector(BaseConnector):
         last_error = 'request not sent'
         try:
             for attempt in range(attempts):
+                retry_after: Optional[float] = None
                 start = time.perf_counter()
                 try:
                     resp = await client.request(
@@ -219,8 +228,10 @@ class GenericHTTPConnector(BaseConnector):
                     last_error = f'HTTP {resp.status_code}: {resp.text[:500]}'
                     if resp.status_code not in RETRYABLE_STATUS:
                         return ModelResponse.error(model, self.provider_name, last_error, latency_ms)
+                    retry_after = _retry_after_seconds(resp)
                 if attempt < attempts - 1:
-                    await asyncio.sleep(min(2 ** attempt * 0.5, 8))
+                    backoff = min(2 ** attempt * 0.5, 8)
+                    await asyncio.sleep(min(retry_after, MAX_RETRY_AFTER) if retry_after is not None else backoff)
             return ModelResponse.error(model, self.provider_name, last_error,
                                        (time.perf_counter() - start) * 1000)
         finally:

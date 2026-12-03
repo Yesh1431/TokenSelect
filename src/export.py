@@ -4,17 +4,18 @@
     python -m src.export --out site/data --run RUN_ID    # selected runs
     python -m src.export --out site/data --include-responses
 
-By default the export leaves out endpoint URLs, API-key env var names, prompt text
-and model responses, because the published site may be public.
+By default the export leaves out endpoint URLs, API-key env var names, prompt text,
+model responses and raw provider error bodies, because the published site may be public.
 """
 
 import argparse
 import json
 import math
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 from sqlalchemy.orm import Session
@@ -26,21 +27,40 @@ from .storage import Prompt, init_db, repository
 PRIVATE_MODEL_FIELDS = ('endpoint_url', 'auth_env_var', 'request_template')
 
 
-def _jsonable(value: Any) -> Any:
+def jsonable(value: Any) -> Any:
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
         return None
     if isinstance(value, dict):
-        return {k: _jsonable(v) for k, v in value.items()}
+        return {k: jsonable(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
+        return [jsonable(v) for v in value]
     return value
+
+
+def public_error(message: Optional[str]) -> Optional[str]:
+    """Reduce an ``HTTP NNN: {json}`` error to its readable message.
+
+    Provider error bodies can carry account details (e.g. a user id), so the raw body is
+    only exported with ``--include-responses``.
+    """
+    match = re.match(r'(HTTP \d{3}): (\{.*)', message or '', re.S)
+    if not match:
+        return message
+    try:
+        error = json.loads(match.group(2)).get('error') or {}
+        text, raw = error.get('message'), (error.get('metadata') or {}).get('raw')
+    except (ValueError, AttributeError):  # bodies are stored cut at 500 chars, so often not valid JSON
+        found = {k: re.search(r'"%s":"((?:[^"\\]|\\.)*)"' % k, match.group(2)) for k in ('message', 'raw')}
+        text, raw = (m.group(1) if m else None for m in found.values())
+    text = str(text or 'provider error').strip()
+    return f'{match.group(1)}: {text}' + (f' ({str(raw).strip()[:200]})' if isinstance(raw, str) and raw else '')
 
 
 def _write(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(_jsonable(data), indent=2) + '\n', encoding='utf-8')
+    path.write_text(json.dumps(jsonable(data), indent=2) + '\n', encoding='utf-8')
 
 
 def export_models(session: Session, include_private: bool = False) -> List[Dict[str, Any]]:
@@ -66,23 +86,61 @@ def export_run(session: Session, run_id: str, include_responses: bool = False) -
             p = session.get(Prompt, row['prompt_id'])
             prompts[row['prompt_id']] = {
                 'prompt_id': row['prompt_id'],
+                'case_id': p.case_id if p else None,
+                'context_size': p.context_size if p else None,
                 'task_type': p.task_type if p else None,
                 'has_expected_output': bool(p and p.expected_output),
                 **({'prompt_text': p.prompt_text if p else None} if include_responses else {}),
             }
     if not include_responses:
-        rows = [{k: v for k, v in r.items() if k != 'response_text'} for r in rows]
+        rows = [{**{k: v for k, v in r.items() if k != 'response_text'},
+                 'error_message': public_error(r['error_message'])} for r in rows]
 
     comparison = create_comparison_table(rows).reset_index().to_dict('records')
     recommendation = recommend_best_model(rows, task_type=run.task_type or 'general')
     return {
         'run': {'run_id': run.run_id, 'benchmark_name': run.benchmark_name, 'task_type': run.task_type,
-                'status': run.status, 'created_at': run.created_at},
+                'status': run.status, 'created_at': run.created_at, 'total_requests': run.total_requests},
         'prompts': list(prompts.values()),
         'results': rows,
         'comparison': comparison,
         'recommendation': None if 'error' in recommendation else recommendation,
     }
+
+
+def run_summary(data: Dict[str, Any]) -> Dict[str, Any]:
+    """One line of ``index.json`` for an exported run."""
+    ok = [r for r in data['results'] if r['status'] == 'success']
+    return {
+        **data['run'],
+        'requests': len(data['results']),
+        'successful': len(ok),
+        'models': sorted({r['model_id'] for r in data['results']}),
+        'total_cost': round(sum(r['cost'] or 0 for r in ok), 6),
+        'total_tokens': sum(r['total_tokens'] or 0 for r in ok),
+        'best_balanced': (data['recommendation'] or {}).get('recommendations', {})
+        .get('best_balanced', {}).get('model_id'),
+    }
+
+
+def build_index(
+    session: Session,
+    run_ids: Optional[List[str]] = None,
+    include_responses: bool = False,
+    label: Optional[str] = None,
+    live: bool = False,
+) -> Tuple[Dict[str, Any], Dict[str, Dict[str, Any]]]:
+    """Return ``(index, runs)``: the index document and each exported run by id."""
+    selected = [r for r in repository.list_runs(session) if not run_ids or r.run_id in run_ids]
+    runs = {r.run_id: export_run(session, r.run_id, include_responses) for r in selected}
+    index = {
+        'generated_at': datetime.now(timezone.utc),
+        'label': label,
+        'live': live,
+        'includes_responses': include_responses,
+        'runs': [run_summary(data) for data in runs.values()],
+    }
+    return index, runs
 
 
 def export_all(
@@ -98,29 +156,9 @@ def export_all(
     if runs_dir.exists():
         shutil.rmtree(runs_dir)  # drop runs that are no longer exported
 
-    selected = [r for r in repository.list_runs(session) if not run_ids or r.run_id in run_ids]
-    summaries = []
-    for run in selected:
-        data = export_run(session, run.run_id, include_responses)
-        _write(runs_dir / f'{run.run_id}.json', data)
-        ok = [r for r in data['results'] if r['status'] == 'success']
-        summaries.append({
-            **data['run'],
-            'requests': len(data['results']),
-            'successful': len(ok),
-            'models': sorted({r['model_id'] for r in data['results']}),
-            'total_cost': round(sum(r['cost'] or 0 for r in ok), 6),
-            'total_tokens': sum(r['total_tokens'] or 0 for r in ok),
-            'best_balanced': (data['recommendation'] or {}).get('recommendations', {})
-            .get('best_balanced', {}).get('model_id'),
-        })
-
-    index = {
-        'generated_at': datetime.now(timezone.utc),
-        'label': label,
-        'includes_responses': include_responses,
-        'runs': summaries,
-    }
+    index, runs = build_index(session, run_ids, include_responses, label)
+    for run_id, data in runs.items():
+        _write(runs_dir / f'{run_id}.json', data)
     _write(out_dir / 'index.json', index)
     _write(out_dir / 'models.json', {'models': export_models(session)})
     return index

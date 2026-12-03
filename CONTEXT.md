@@ -56,12 +56,43 @@ restructure only what that touched.
 | Runner | `src/benchmarks/runner.py` rewritten: inline model configs are upserted into the registry, `{model_id}` references must exist; every prompt × model pair yields one row (setup errors become error rows); run status `completed` / `completed_with_errors` / `failed`; quality scored only when `expected_output` exists; one cost function (`metrics.calculate_cost`); bounded concurrency; DB writes after the model calls. |
 | Metrics | New `src/metrics/aggregate.py` (`group_by_model`, `per_model`, `model_stats`); cost/tokens/latency/quality helpers rebuilt on it with the same public names. P95 uses nearest-rank. `recommend_best_model` drops the quality term and the "best quality" pick when no quality data exists, and reports `quality_available` and `success_rate`. `analytics/comparison.py` uses `model_stats` and no longer rounds away sub-cent costs. |
 | API | Split into `schemas.py`, `routes_models.py`, `routes_benchmarks.py`; lifespan startup; `.env` loaded. New: `PUT /models/{id}`, `POST /models/{id}/test` (one call, nothing stored), `GET /benchmarks`. Duplicate model → 409, invalid endpoint config → 422, unknown run → 404. `/recommend` persists recommendations. |
-| Report website | Streamlit removed. `python -m src.export` writes `site/data/{index,models}.json` and `site/data/runs/<id>.json`. `site/` is a static HTML/JS report (Plotly from cdnjs): runs overview, run detail (KPIs, recommendations, cost/latency/token charts, cost-vs-quality, comparison and request tables), models. Light/dark, phone width. `.github/workflows/pages.yml` publishes `site/` to GitHub Pages on pushes to `master`. Committed `site/data` is demo data from local mock endpoints and is labeled as such on the site. |
+| Report website | Streamlit removed. `python -m src.export` writes `site/data/{index,models}.json` and `site/data/runs/<id>.json`. `site/` is a static HTML/JS report (Plotly from cdnjs): runs overview, run detail (KPIs, recommendations, cost/latency/token charts, cost-vs-quality, comparison and request tables), models. Light/dark, phone width. `.github/workflows/pages.yml` publishes `site/` to GitHub Pages on pushes to `master`. Committed `site/data` was demo data from local mock endpoints (replaced by real runs in the second change below). |
 | Repo | `requirements.txt` trimmed (+ `httpx`; − streamlit, plotly, unused packages). `docker-compose.yml`: API on Postgres via `DATABASE_URL`, dashboard service removed. MVP guide moved to `docs/mvp_guide.md`. README rewritten. Added `AGENTS.md`, `CLAUDE.md` (imports `AGENTS.md`), `.claude/settings.json` (`"attribution": false`). |
 | Tests | 13 → 40: response mapping, HTTP connector (formats, estimate fallback, retries, errors, validation), runner (error rows, run status, quality, FK-safe upsert), API flow (register/409/422/test/run/results/recommend/404), export (shape and privacy defaults). |
 
 Scope note: this was a deliberate, approved restructure, broader than the "surgical changes" rule in `AGENTS.md`.
 Later changes should follow that rule.
+
+## Live real endpoints: free vs frontier (December 2026, second change)
+
+Request: connect real endpoints, monitor context-window use live on open models, compare with frontier models in
+charts and benchmarks, and replace the site's fonts and buttons. Constraints from the maintainer: one OpenRouter
+key, a real-time dashboard, **no money** (the key is limited to $0).
+
+### Structure added
+
+| Piece | Where | What it does |
+|---|---|---|
+| Suite definition | `configs/suites/free.json` | Free model ids, frontier model ids (specs only), `max_tokens` (1024), `max_concurrency` (1), 5 QA cases with expected answers, needle sizes 1K/8K/32K. |
+| Suite cases | `src/benchmarks/cases.py` | `load_suite`, `list_suites`, `build_prompts`; `needle_case(size)` hides a code word mid-way through filler text of ~`size` tokens (`case_id` `needle-8k`, `context_size`, `task_type='long_context'`). |
+| Catalog sync | `src/catalog.py` (`python -m src.catalog --suite free`) | Reads OpenRouter's public model list (no key). Free models: active, endpoint `openrouter.ai/api/v1/chat/completions`, `auth_env_var=OPENROUTER_API_KEY`, timeout 180 s, 3 retries. Frontier: `active_flag=False`, context window and prices only. Prices converted per token → per 1K. |
+| Suite runner | `src/suite.py` (`python -m src.suite free [--no-sync]`) | `prepare_suite()` registers the run for active free models; shared by the CLI and the API. |
+| Runner split | `src/benchmarks/runner.py` | `prepare()` (validate, create run with `total_requests`, prompts with `case_id`/`context_size`) and `execute()` (calls models, writes each row as it finishes, so progress is visible). `run_benchmark()` = both. Rows get `context_utilization`. |
+| Connector | `src/connectors/http_connector.py` | Honors `Retry-After` (capped at 60 s); an empty answer with `finish_reason=length` is reported as "No answer: hit max_tokens…" instead of a path error. |
+| Schema | `src/storage/models.py` | `Model.model_class`, `Model.source`; `Prompt.case_id`, `Prompt.context_size`; `BenchmarkRun.total_requests`; `ModelRequest.context_utilization`. (Existing SQLite files need recreating: no migrations yet.) |
+| Metrics | `src/metrics/aggregate.py`, `src/analytics/comparison.py` | `avg_context_utilization`, `max_context_utilization` per model. |
+| Export | `src/export.py` | `build_index()` (used by the CLI and the live API), `run_summary()`, `public_error()` (reduces `HTTP NNN: {json}` provider bodies to their message; they can contain an account `user_id`). |
+| Live API | `src/api/routes_live.py`, `src/api/app.py` | `GET /suites`, `POST /catalog/sync?suite=`, `POST /suites/{name}/start` (202, runs in the background with its own session), `GET /data/index.json`, `/data/models.json`, `/data/runs/{id}.json` (same documents as the static export, `live: true`). `site/` is mounted at `/` after all routes. |
+| Site | `site/index.html`, `style.css`, `app.js` | New look: Manrope / Space Grotesk / JetBrains Mono, pill buttons (`.btn-primary`, `.btn-ghost`), segmented nav, indigo accent. Live mode (when `index.live`): Live badge, "Run free suite" and "Sync catalog" buttons, progress bar, polling every 3 s while a run is running. New charts: accuracy, needle-in-a-haystack by prompt size (line per model), context window used (largest prompt / window), context windows free vs frontier (two series). Models page: class pill, $/1M prices, "Not benchmarked" for frontier. Zero cost shows as `$0`; long error details are truncated with the full text on hover. |
+| Tests | `tests/test_live.py`, additions in `test_http_connector.py`, `test_export.py` | Catalog sync (mock transport), needle cases, utilization, suite prepare/execute, live start + data endpoints + privacy, site served at `/`, token-limit message, `public_error`. 41 → 51 tests. |
+
+### Real data now on the site
+
+`site/data` holds two real runs (Dec 3 2026) of the `free` suite on 4 free models, 32 requests each, 24/32
+succeeded in both. Failures are kept as data: upstream 429s (Google's free pool for Gemma, OpenRouter's
+20 requests/minute free limit) and, in the first run (`max_tokens` 256), reasoning models that spent the whole
+budget before answering. Every model that answered found the needle at 1K, 8K and 32K tokens; the largest prompt
+used up to 9.2% of a window (Liquid LFM, 262K). Spend: $0.
 
 ## Decision log
 
@@ -78,6 +109,22 @@ Later changes should follow that rule.
 - **Kept the `src` package name.** Renaming to `tokenselect` with a `pyproject.toml` is a pure-move change that
   should be its own commit.
 - **No AI attribution in this repository.** Set in `.claude/settings.json` and `AGENTS.md`.
+- **Free models benchmarked, frontier as specs.** The budget is $0, so frontier models can't be called. They
+  are compared on what is published (context window, price) and labeled "not benchmarked" everywhere, rather
+  than mixed with numbers we didn't measure.
+- **OpenRouter as the one endpoint.** One key, OpenAI-compatible, a public model catalog with context lengths and
+  prices; it fits the existing `GenericHTTPConnector` with no new code path.
+- **Live dashboard = the same site served by the API.** GitHub Pages can't hold a key or run Python. Locally,
+  `python -m uvicorn src.api.app:app` serves `site/` plus live `/data/*.json`; the site switches to live mode
+  from `index.live`. Pages keeps a committed snapshot. One codebase, two data sources.
+- **Context measured three ways.** Per-request window use (`input_tokens / context_window`), needle-in-a-haystack
+  accuracy at 1K/8K/32K, and published window sizes. Needle sizes stop at 32K to stay inside free rate limits.
+- **Low concurrency, Retry-After.** Free tiers allow ~20 requests/minute; concurrency 1 plus honoring
+  `Retry-After` keeps runs mostly inside the limit. Remaining 429s are recorded, not hidden.
+- **Provider error bodies are not exported raw.** OpenRouter 429 bodies include the account `user_id`; the
+  export keeps only the message.
+- **Fonts and buttons.** The maintainer disliked the previous system-font look; switched to Manrope, Space
+  Grotesk and JetBrains Mono with pill buttons. Fonts load from Google Fonts and fall back to system fonts.
 - **One Pages workflow.** `pages.yml` publishes only `site/`. GitHub's starter `static.yml` (added when Pages
   was switched to GitHub Actions) was removed: it published the whole repository on every push to `master`, which
   would replace the report with a 404 on the next push that didn't touch `site/`.
@@ -118,4 +165,8 @@ Readiness ladder:
 - `configs/*.yaml` are still not loaded by anything; either wire them in or delete them.
 - `pyproject.toml` + rename `src` → `tokenselect`; Alembic migrations once the schema settles (existing SQLite
   files need recreating after this change: new columns are not migrated).
-- `POST /benchmark/run` waits for all calls; long runs need a background job.
+- `POST /benchmark/run` still waits for all calls; suites already run in the background
+  (`POST /suites/{name}/start`). Background runs live in the API process: restarting it leaves the run `running`.
+- Re-run only failed pairs of a run (useful for rate-limited free models).
+- Needle chart: when every model scores 100% the lines overlap; a table or small multiples would read better.
+- Larger needle sizes (128K+) once rate limits allow.

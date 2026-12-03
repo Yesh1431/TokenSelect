@@ -130,3 +130,28 @@ def test_factory_routes_endpoint_configs_to_http_connector():
     assert isinstance(ConnectorFactory.for_model(BASE), GenericHTTPConnector)
     with pytest.raises(ValueError, match='Unknown provider'):
         ConnectorFactory.for_model({'provider': 'kimi', 'model_name': 'x'})
+
+
+def test_retry_after_header_is_honoured(monkeypatch):
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr('src.connectors.http_connector.asyncio.sleep', fake_sleep)
+    calls = []
+
+    def handler(payload, request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={'Retry-After': '7'}, text='rate limited')
+        return httpx.Response(200, json=openai_body())
+
+    resp = run(connector({**BASE, 'retry_count': 1}, handler))
+    assert resp.status == 'success' and waits == [7.0]
+
+
+def test_empty_answer_at_token_limit_is_explained():
+    body = {'choices': [{'message': {'role': 'assistant', 'content': None}, 'finish_reason': 'length'}]}
+    resp = run(connector(BASE, lambda p, r: httpx.Response(200, json=body)))
+    assert resp.status == 'error' and 'finish_reason=length' in resp.error_message

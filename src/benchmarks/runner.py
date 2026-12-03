@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
 from sqlalchemy.orm import Session
@@ -17,11 +18,19 @@ class BenchmarkError(ValueError):
     pass
 
 
+@dataclass
+class PreparedRun:
+    run_id: str
+    configs: List[Dict[str, Any]]
+    pairs: List[tuple] = field(default_factory=list)  # (prompt_id, task_type, prompt dict, model config)
+
+
 class BenchmarkRunner:
     """Runs every prompt against every model and records one ``ModelRequest`` per pair.
 
     Every pair produces a row: connector/config failures are stored as ``status='error'``
-    rows instead of being silently dropped.
+    rows instead of being silently dropped. Rows are saved as each call finishes, so a
+    run in progress can be watched live.
     """
 
     def __init__(
@@ -29,10 +38,12 @@ class BenchmarkRunner:
         db_session: Session,
         connector_builder: Optional[ConnectorBuilder] = None,
         max_concurrency: int = 8,
+        max_tokens: Optional[int] = None,
     ):
         self.session = db_session
         self.connector_builder = connector_builder or ConnectorFactory.for_model
         self.max_concurrency = max_concurrency
+        self.max_tokens = max_tokens
 
     # ------------------------------------------------------------ model resolution
 
@@ -55,16 +66,107 @@ class BenchmarkRunner:
 
     # ------------------------------------------------------------ execution
 
-    async def _call(self, connector: Optional[BaseConnector], config: Dict[str, Any],
-                    prompt_text: str, setup_error: Optional[str], sem: asyncio.Semaphore) -> ModelResponse:
-        if connector is None:
-            return ModelResponse.error(config['model_name'], config['provider'], setup_error or 'No connector')
-        async with sem:
+    def prepare(
+        self,
+        benchmark_name: str,
+        prompts: List[Dict[str, Any]],
+        models: List[Dict[str, Any]],
+        task_type: str = 'general',
+        created_by: str = 'system',
+    ) -> PreparedRun:
+        """Validate inputs, register the run and its prompts. Returns before any model call."""
+        if not prompts:
+            raise BenchmarkError('At least one prompt is required')
+        if not models:
+            raise BenchmarkError('At least one model is required')
+
+        configs = self.resolve_models(models)
+        run = repository.create_run(self.session, benchmark_name, task_type, created_by,
+                                    total_requests=len(prompts) * len(configs))
+        prepared = PreparedRun(run_id=run.run_id, configs=configs)
+        for p in prompts:
+            prompt_task = p.get('task_type') or task_type
+            prompt = repository.add_prompt(
+                self.session,
+                prompt_text=p['prompt_text'],
+                task_type=prompt_task,
+                name=f"{benchmark_name}_{p.get('case_id') or uuid.uuid4().hex[:8]}",
+                expected_output=p.get('expected_output'),
+                prompt_id=p.get('prompt_id'),
+                case_id=p.get('case_id'),
+                context_size=p.get('context_size'),
+            )
+            for cfg in configs:
+                prepared.pairs.append((prompt.prompt_id, prompt_task, p, cfg))
+        return prepared
+
+    def _row(self, run_id: str, prompt_id: str, task_type: str, p: Dict[str, Any],
+             cfg: Dict[str, Any], resp: ModelResponse) -> Dict[str, Any]:
+        ok = resp.status == 'success'
+        window = cfg.get('context_window')
+        return {
+            'run_id': run_id,
+            'prompt_id': prompt_id,
+            'model_id': cfg['model_id'],
+            'task_type': task_type,
+            'input_tokens': resp.input_tokens,
+            'output_tokens': resp.output_tokens,
+            'total_tokens': resp.total_tokens,
+            'tokens_estimated': resp.tokens_estimated,
+            'context_utilization': resp.input_tokens / window if ok and window else None,
+            'latency_ms': resp.latency_ms,
+            'cost': calculate_cost(
+                resp.input_tokens, resp.output_tokens,
+                cfg.get('pricing_input_per_1k') or 0, cfg.get('pricing_output_per_1k') or 0,
+            ) if ok else 0.0,
+            # Only score when there is a reference answer; a length heuristic is not quality.
+            'quality_score': calculate_quality_score(resp.response_text, p['expected_output'])
+            if ok and p.get('expected_output') else None,
+            'response_text': resp.response_text,
+            'status': resp.status,
+            'error_message': resp.error_message,
+        }
+
+    async def execute(self, prepared: PreparedRun) -> str:
+        """Call every pair, saving each result as it finishes. Returns the run_id."""
+        connectors: Dict[str, Optional[BaseConnector]] = {}
+        setup_errors: Dict[str, str] = {}
+        for cfg in prepared.configs:
             try:
-                return await connector.generate(prompt=prompt_text, model=config['model_name'])
-            except Exception as exc:  # connectors should not raise, but never lose a row
-                return ModelResponse.error(config['model_name'], config['provider'],
-                                           f'{type(exc).__name__}: {exc}')
+                connectors[cfg['model_id']] = self.connector_builder(cfg)
+            except Exception as exc:
+                connectors[cfg['model_id']] = None
+                setup_errors[cfg['model_id']] = str(exc)
+
+        sem = asyncio.Semaphore(self.max_concurrency)
+        statuses: List[str] = []
+
+        async def run_pair(prompt_id, task_type, p, cfg):
+            connector = connectors[cfg['model_id']]
+            if connector is None:
+                resp = ModelResponse.error(cfg['model_name'], cfg['provider'],
+                                           setup_errors.get(cfg['model_id']) or 'No connector')
+            else:
+                async with sem:
+                    try:
+                        resp = await connector.generate(prompt=p['prompt_text'], model=cfg['model_name'],
+                                                        max_tokens=self.max_tokens)
+                    except Exception as exc:  # connectors should not raise, but never lose a row
+                        resp = ModelResponse.error(cfg['model_name'], cfg['provider'],
+                                                   f'{type(exc).__name__}: {exc}')
+            # No await between building and committing the row, so concurrent tasks don't interleave.
+            repository.add_requests(self.session, [self._row(prepared.run_id, prompt_id, task_type, p, cfg, resp)])
+            statuses.append(resp.status)
+
+        try:
+            await asyncio.gather(*[run_pair(*pair) for pair in prepared.pairs])
+        finally:
+            successes = statuses.count('success')
+            done = len(statuses) == len(prepared.pairs)
+            status = ('completed' if successes == len(statuses) else
+                      'completed_with_errors' if successes else 'failed') if done else 'failed'
+            repository.finish_run(self.session, prepared.run_id, status)
+        return prepared.run_id
 
     async def run_benchmark(
         self,
@@ -74,79 +176,14 @@ class BenchmarkRunner:
         task_type: str = 'general',
         created_by: str = 'system',
     ) -> str:
-        """Run all prompt × model pairs. Returns the run_id.
+        """Prepare and execute in one call. Returns the run_id.
 
-        prompts: dicts with ``prompt_text`` and optional ``task_type``, ``expected_output``.
+        prompts: dicts with ``prompt_text`` and optional ``task_type``, ``expected_output``,
+        ``case_id``, ``context_size``.
         models: inline configs or ``{'model_id': ...}`` references to the registry.
         """
-        if not prompts:
-            raise BenchmarkError('At least one prompt is required')
-        if not models:
-            raise BenchmarkError('At least one model is required')
-
-        configs = self.resolve_models(models)
-        run = repository.create_run(self.session, benchmark_name, task_type, created_by)
-        run_id = run.run_id
-
-        connectors: Dict[str, Optional[BaseConnector]] = {}
-        setup_errors: Dict[str, str] = {}
-        for cfg in configs:
-            try:
-                connectors[cfg['model_id']] = self.connector_builder(cfg)
-            except Exception as exc:
-                connectors[cfg['model_id']] = None
-                setup_errors[cfg['model_id']] = str(exc)
-
-        pairs = []
-        for p in prompts:
-            prompt_task = p.get('task_type') or task_type
-            prompt = repository.add_prompt(
-                self.session,
-                prompt_text=p['prompt_text'],
-                task_type=prompt_task,
-                name=f"{benchmark_name}_{uuid.uuid4().hex[:8]}",
-                expected_output=p.get('expected_output'),
-                prompt_id=p.get('prompt_id'),
-            )
-            for cfg in configs:
-                pairs.append((prompt.prompt_id, prompt_task, p, cfg))
-
-        sem = asyncio.Semaphore(self.max_concurrency)
-        responses = await asyncio.gather(*[
-            self._call(connectors[cfg['model_id']], cfg, p['prompt_text'], setup_errors.get(cfg['model_id']), sem)
-            for _, _, p, cfg in pairs
-        ])
-
-        rows = []
-        for (prompt_id, prompt_task, p, cfg), resp in zip(pairs, responses):
-            ok = resp.status == 'success'
-            rows.append({
-                'run_id': run_id,
-                'prompt_id': prompt_id,
-                'model_id': cfg['model_id'],
-                'task_type': prompt_task,
-                'input_tokens': resp.input_tokens,
-                'output_tokens': resp.output_tokens,
-                'total_tokens': resp.total_tokens,
-                'tokens_estimated': resp.tokens_estimated,
-                'latency_ms': resp.latency_ms,
-                'cost': calculate_cost(
-                    resp.input_tokens, resp.output_tokens,
-                    cfg.get('pricing_input_per_1k') or 0, cfg.get('pricing_output_per_1k') or 0,
-                ) if ok else 0.0,
-                # Only score when there is a reference answer; a length heuristic is not quality.
-                'quality_score': calculate_quality_score(resp.response_text, p['expected_output'])
-                if ok and p.get('expected_output') else None,
-                'response_text': resp.response_text,
-                'status': resp.status,
-                'error_message': resp.error_message,
-            })
-        repository.add_requests(self.session, rows)
-
-        successes = sum(1 for r in rows if r['status'] == 'success')
-        status = 'completed' if successes == len(rows) else 'completed_with_errors' if successes else 'failed'
-        repository.finish_run(self.session, run_id, status)
-        return run_id
+        prepared = self.prepare(benchmark_name, prompts, models, task_type, created_by)
+        return await self.execute(prepared)
 
     def get_results(self, run_id: str) -> List[Dict[str, Any]]:
         return repository.get_run_requests(self.session, run_id)

@@ -10,7 +10,7 @@ from .models import BenchmarkRun, Model, ModelRequest, Prompt, Recommendation
 
 # Columns of ``Model`` that make up a model/endpoint configuration.
 MODEL_CONFIG_FIELDS = (
-    'model_id', 'provider', 'model_name', 'model_family', 'active_flag',
+    'model_id', 'provider', 'model_name', 'model_family', 'active_flag', 'model_class', 'source',
     'endpoint_url', 'http_method', 'auth_type', 'auth_env_var',
     'request_format', 'request_template',
     'response_text_path', 'usage_input_path', 'usage_output_path', 'usage_total_path',
@@ -20,7 +20,7 @@ MODEL_CONFIG_FIELDS = (
 
 REQUEST_FIELDS = (
     'request_id', 'run_id', 'prompt_id', 'model_id', 'task_type',
-    'input_tokens', 'output_tokens', 'total_tokens', 'tokens_estimated',
+    'input_tokens', 'output_tokens', 'total_tokens', 'tokens_estimated', 'context_utilization',
     'latency_ms', 'cost', 'status', 'quality_score', 'response_text',
     'error_message', 'created_at',
 )
@@ -82,13 +82,15 @@ def upsert_model(session: Session, config: Dict[str, Any]) -> Model:
 
 # ---------------------------------------------------------------- runs
 
-def create_run(session: Session, name: str, task_type: str, created_by: str = 'system') -> BenchmarkRun:
+def create_run(session: Session, name: str, task_type: str, created_by: str = 'system',
+               total_requests: Optional[int] = None) -> BenchmarkRun:
     run = BenchmarkRun(
         run_id=str(uuid.uuid4()),
         benchmark_name=name,
         task_type=task_type,
         created_by=created_by,
         status='running',
+        total_requests=total_requests,
     )
     session.add(run)
     session.commit()
@@ -102,6 +104,8 @@ def add_prompt(
     name: str,
     expected_output: Optional[str] = None,
     prompt_id: Optional[str] = None,
+    case_id: Optional[str] = None,
+    context_size: Optional[int] = None,
 ) -> Prompt:
     prompt = Prompt(
         prompt_id=prompt_id or str(uuid.uuid4()),
@@ -109,6 +113,8 @@ def add_prompt(
         task_type=task_type,
         prompt_text=prompt_text,
         expected_output=expected_output,
+        case_id=case_id,
+        context_size=context_size,
     )
     session.add(prompt)
     session.commit()

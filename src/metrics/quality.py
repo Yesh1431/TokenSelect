@@ -3,25 +3,12 @@
 from typing import List, Dict, Any, Optional
 import re
 
+from .aggregate import per_model
+
 
 def average_quality_by_model(requests: List[Dict[str, Any]]) -> Dict[str, float]:
-    """Calculate average quality score per model."""
-    model_scores: Dict[str, List[float]] = {}
-
-    for req in requests:
-        model_id = req.get('model_id', 'unknown')
-        score = req.get('quality_score')
-
-        if score is not None:
-            if model_id not in model_scores:
-                model_scores[model_id] = []
-            model_scores[model_id].append(score)
-
-    return {
-        model_id: round(sum(scores) / len(scores), 4)
-        for model_id, scores in model_scores.items()
-        if len(scores) > 0
-    }
+    """Average quality score per model, ignoring unscored requests."""
+    return {m: round(v, 4) for m, v in per_model(requests, 'quality_score', default=None).items()}
 
 
 def calculate_quality_score(

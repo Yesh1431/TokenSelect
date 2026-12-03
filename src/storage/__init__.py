@@ -1,7 +1,8 @@
 """Storage module for database operations."""
 
 from .models import Base, Model, Prompt, BenchmarkRun, ModelRequest, Recommendation
-from .db import db, init_db, get_db, get_database_url, get_sqlite_url
+from .db import Database, db, init_db, get_db, get_database_url
+from . import repository
 
 __all__ = [
     'Base',
@@ -10,9 +11,10 @@ __all__ = [
     'BenchmarkRun',
     'ModelRequest',
     'Recommendation',
+    'Database',
     'db',
     'init_db',
     'get_db',
     'get_database_url',
-    'get_sqlite_url',
+    'repository',
 ]

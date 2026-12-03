@@ -52,3 +52,21 @@ def test_export_with_responses_and_run_filter(session, tmp_path, monkeypatch):
     assert run['prompts'][0]['prompt_text'] == 'Top secret prompt'
     assert len(list((tmp_path / 'runs').iterdir())) == 1
     assert repository.get_model(session, 'fake') is not None
+
+
+def test_public_error_drops_provider_body_details():
+    from src.export import public_error
+    body = ('HTTP 429: {"error":{"message":"Rate limit exceeded: free-models-per-min. ","code":429,'
+            '"metadata":{"headers":{"X-RateLimit-Limit":"20"}}},"user_id":"user_abc123"}')
+    assert public_error(body) == 'HTTP 429: Rate limit exceeded: free-models-per-min.'
+    upstream = 'HTTP 429: {"error":{"message":"Provider returned error","metadata":{"raw":"model is rate-limited"}}}'
+    assert public_error(upstream) == 'HTTP 429: Provider returned error (model is rate-limited)'
+    assert public_error('HTTP 500: <html>oops</html>') == 'HTTP 500: <html>oops</html>'
+    assert public_error('No answer: hit max_tokens') == 'No answer: hit max_tokens'
+    assert public_error(None) is None
+
+
+def test_public_error_reads_truncated_bodies():
+    from src.export import public_error
+    cut = 'HTTP 429: {"error":{"message":"Provider returned error","metadata":{"raw":"busy upstream"},"user_id":"us'
+    assert public_error(cut) == 'HTTP 429: Provider returned error (busy upstream)'

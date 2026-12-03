@@ -105,6 +105,40 @@ with db.session_scope() as session:
     ))
 ```
 
+## Free models vs frontier, live (OpenRouter)
+
+Benchmark free open models on OpenRouter and compare them with frontier models' published specs, at no cost.
+
+1. Create an OpenRouter key (a $0 credit limit is fine) and put it in `.env`:
+
+   ```
+   OPENROUTER_API_KEY=sk-or-...
+   ```
+
+2. Start the live dashboard:
+
+   ```bash
+   python -m uvicorn src.api.app:app
+   ```
+
+3. Open http://localhost:8000, click **Sync catalog**, then **Run free suite**. The run page fills in as answers
+   arrive (it refreshes every 3 seconds).
+
+Or from the command line:
+
+```bash
+python -m src.suite free
+```
+
+The suite (`configs/suites/free.json`) sends 5 short questions with known answers and 3 needle-in-a-haystack
+prompts (a code word hidden in ~1K, 8K and 32K tokens of filler) to each free model. Charts show accuracy,
+latency, tokens, how much of each model's context window the largest prompt used, whether the needle was found as
+prompts grow, and context window sizes of free vs frontier models. Frontier models are **not benchmarked**: only
+their published context window and price are shown.
+
+Free models are rate-limited (about 20 requests a minute, and daily caps); rate-limited requests are recorded as
+errors rather than hidden. Edit `configs/suites/free.json` to change models or cases.
+
 ## Report website
 
 Export results to static JSON, then view the site:
@@ -117,8 +151,8 @@ python -m src.export --out site/data
 python -m http.server 8080 --directory site
 ```
 
-Open http://localhost:8080. By default the export leaves out endpoint URLs, key variable names, prompts and
-responses; add `--include-responses` to include prompts and responses. Use `--run RUN_ID` (repeatable) to export
+Open http://localhost:8080. By default the export leaves out endpoint URLs, key variable names, prompts,
+responses and raw provider error bodies; add `--include-responses` to include them. Use `--run RUN_ID` (repeatable) to export
 selected runs.
 
 ### Publish with GitHub Pages
@@ -127,7 +161,7 @@ selected runs.
 2. Commit `site/data` and push to `master`. `.github/workflows/pages.yml` publishes `site/`.
 
 A Pages site is public (private Pages needs GitHub Enterprise Cloud), so review the exported data before pushing.
-The data committed today is demo data from mock endpoints.
+The data committed today is two real runs of the free suite (December 2026).
 
 ## Postgres via Docker
 
@@ -148,13 +182,16 @@ python -m pytest -q
 ```
 src/
 ├── connectors/   # generic HTTP connector, response mapping, token estimate, SDK connectors
-├── benchmarks/   # benchmark runner
+├── benchmarks/   # benchmark runner, suite cases (QA, needle-in-a-haystack)
 ├── metrics/      # aggregation, cost, tokens, latency, quality, scoring
 ├── analytics/    # comparison table
 ├── storage/      # SQLAlchemy models, DB setup, repository (all queries)
 ├── api/          # FastAPI app and routes
-└── export.py     # JSON export for the report site
-site/             # static report website (GitHub Pages)
+├── catalog.py    # sync model specs from OpenRouter's catalog
+├── suite.py      # run a suite from configs/suites/
+└── export.py     # JSON export for the report site (also served live by the API)
+configs/suites/   # benchmark suites
+site/             # report website: static on GitHub Pages, live when served by the API
 docs/             # product spec and MVP guide
 ```
 

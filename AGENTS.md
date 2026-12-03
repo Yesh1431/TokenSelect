@@ -87,9 +87,11 @@ and clarifying questions come before implementation rather than after mistakes.
 ```bash
 pip install -r requirements.txt
 python -m pytest -q                              # must pass before any commit
-python -m uvicorn src.api.app:app --reload       # API on :8000, docs at /docs
-python -m src.export --out site/data             # refresh report data
-python -m http.server 8080 --directory site      # view the report locally
+python -m uvicorn src.api.app:app --reload       # API + live dashboard on :8000 (site at /, docs at /docs)
+python -m src.catalog --suite free               # sync suite models from OpenRouter's public catalog
+python -m src.suite free                         # run a suite (needs OPENROUTER_API_KEY; free models only)
+python -m src.export --out site/data             # refresh the static report data
+python -m http.server 8080 --directory site      # view the static report locally
 ```
 
 ## Architecture (where things go)
@@ -98,12 +100,16 @@ python -m http.server 8080 --directory site      # view the report locally
 |---|---|
 | Calling a model | `src/connectors/` — `GenericHTTPConnector` for any endpoint; `ConnectorFactory.for_model(config)` picks the connector |
 | JSON path lookup / token estimate | `src/connectors/response_mapper.py`, `src/connectors/token_estimator.py` |
-| Running prompts × models | `src/benchmarks/runner.py` |
+| Running prompts × models | `src/benchmarks/runner.py` — `prepare()` registers the run, `execute()` calls models and saves each row as it finishes |
+| Suites (prompt sets + model lists) | `configs/suites/<name>.json`; loaded and turned into prompts by `src/benchmarks/cases.py` (QA cases, needle-in-a-haystack cases) |
+| Running a suite (CLI and API) | `src/suite.py` — `prepare_suite()` is shared by `python -m src.suite` and `POST /suites/{name}/start` |
+| Model metadata from OpenRouter | `src/catalog.py` — free models get a working endpoint config; frontier models are stored inactive (`active_flag=False`, specs only) |
 | Per-model aggregation | `src/metrics/aggregate.py` (reuse it; don't write another group-by loop) |
 | Recommendations | `src/metrics/scoring.py` |
 | All database reads/writes | `src/storage/repository.py` |
-| HTTP API | `src/api/routes_*.py`, schemas in `src/api/schemas.py` |
-| Report website | `src/export.py` writes `site/data/*.json`; `site/` is static HTML/JS, no build step |
+| HTTP API | `src/api/routes_*.py`, schemas in `src/api/schemas.py`; `routes_live.py` = background suite runs, catalog sync, live `/data/*.json` |
+| Report website | `src/export.py` builds the report documents (`build_index`, `export_run`, `export_models`); `site/` is static HTML/JS, no build step. The same `site/` runs in two modes: static (Pages, reads committed `site/data`) and live (served by the API at `/`, reads `/data/*.json` built from the database, polls while a run is running) |
+| Site look | `site/style.css` tokens on `:root` with light/dark; fonts Manrope (text), Space Grotesk (headings), JetBrains Mono (code/ids) from Google Fonts; buttons are `.btn` + `.btn-primary` / `.btn-ghost` (`.btn-sm`). Chart colors use the `--series-1..4` tokens only |
 
 ## Invariants (tests enforce most of these)
 
@@ -112,9 +118,15 @@ python -m http.server 8080 --directory site      # view the report locally
 3. Connectors return `ModelResponse.error(...)` for provider/HTTP/config failures; they do not raise.
 4. `quality_score` is only set when the prompt has an `expected_output`. Never invent a quality signal.
 5. Estimated token counts are flagged with `tokens_estimated=True`.
-6. The export omits endpoint URLs, key variable names, prompts and responses unless explicitly asked
-   (`--include-responses`), because the site can be public.
+6. The export omits endpoint URLs, key variable names, prompts, responses and raw provider error bodies
+   (reduced by `export.public_error`, since they can contain account ids) unless explicitly asked
+   (`--include-responses`), because the site can be public. The live `/data` endpoints use the same export code.
 7. The database is chosen only by `DATABASE_URL` (default SQLite `./tokenselect.db`).
+8. Frontier models are never benchmarked without the maintainer's explicit decision to spend money: they are
+   synced with `active_flag=False` and shown as "not benchmarked". The OpenRouter key has a $0 limit.
+9. Catalog-synced models carry `model_class` (`free` / `frontier`) and `source='openrouter'`; manual entries
+   have `source='manual'` and no class. `context_utilization` is `input_tokens / context_window` and stays empty
+   when the window is unknown or the request failed.
 
 ## Definition of done
 

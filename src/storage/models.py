@@ -21,6 +21,8 @@ class Model(Base):
     model_name = Column(String, nullable=False)
     model_family = Column(String)
     active_flag = Column(Boolean, default=True)
+    model_class = Column(String)  # 'free' (benchmarked) or 'frontier' (specs only); None for manual entries
+    source = Column(String, default='manual')  # 'manual' or 'openrouter'
     endpoint_url = Column(String)
     http_method = Column(String, default='POST')
     auth_type = Column(String, default='bearer')
@@ -53,6 +55,8 @@ class Prompt(Base):
     task_type = Column(String)
     prompt_text = Column(Text, nullable=False)
     expected_output = Column(Text)
+    case_id = Column(String)
+    context_size = Column(Integer)  # target prompt size in tokens for long-context cases
     created_at = Column(DateTime, default=utcnow)
 
     requests = relationship('ModelRequest', back_populates='prompt')
@@ -68,6 +72,7 @@ class BenchmarkRun(Base):
     created_at = Column(DateTime, default=utcnow)
     created_by = Column(String)
     status = Column(String, default='pending')
+    total_requests = Column(Integer)
 
     requests = relationship('ModelRequest', back_populates='benchmark_run')
     recommendations = relationship('Recommendation', back_populates='benchmark_run')
@@ -91,6 +96,7 @@ class ModelRequest(Base):
     status = Column(String, default='success')
     quality_score = Column(Float)
     tokens_estimated = Column(Boolean, default=False)
+    context_utilization = Column(Float)  # input_tokens / model context_window
     error_message = Column(Text)
     created_at = Column(DateTime, default=utcnow)
 

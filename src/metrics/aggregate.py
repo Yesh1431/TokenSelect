@@ -55,6 +55,7 @@ def model_stats(requests: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]
         if not ok:
             continue
         quality = values(ok, 'quality_score', default=None)
+        utilization = values(ok, 'context_utilization', default=None)
         stats[model_id] = {
             'avg_quality': mean(quality),
             'avg_cost': mean(values(ok, 'cost')),
@@ -62,6 +63,8 @@ def model_stats(requests: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]
             'avg_input_tokens': mean(values(ok, 'input_tokens')),
             'avg_output_tokens': mean(values(ok, 'output_tokens')),
             'avg_total_tokens': mean(values(ok, 'total_tokens')),
+            'avg_context_utilization': mean(utilization),
+            'max_context_utilization': max(utilization) if utilization else None,
             'request_count': len(ok),
             'success_rate': len(ok) / len(rows),
         }

@@ -1,0 +1,53 @@
+{
+  "name": "Free models vs frontier",
+  "task_type": "general",
+  "description": "Short factual QA plus needle-in-a-haystack cases at growing context sizes, on free OpenRouter models. Frontier models are listed for their published context windows and prices only.",
+  "free_models": [
+    "google/gemma-4-31b-it:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "liquid/lfm-3-1.7b:free"
+  ],
+  "frontier_models": [
+    "openai/gpt-5.5",
+    "anthropic/claude-opus-5.5",
+    "anthropic/claude-sonnet-5.5",
+    "google/gemini-3.1-pro-preview",
+    "google/gemini-3.8-flash",
+    "x-ai/grok-4.7"
+  ],
+  "max_tokens": 1024,
+  "max_concurrency": 1,
+  "qa": [
+    {
+      "case_id": "qa-capital",
+      "prompt": "What is the capital of Australia? Answer with the city name only.",
+      "expected": "Canberra"
+    },
+    {
+      "case_id": "qa-planet",
+      "prompt": "Which planet in our solar system has the most moons as of 2024? Answer with the planet name only.",
+      "expected": "Saturn"
+    },
+    {
+      "case_id": "qa-math",
+      "prompt": "What is 17 * 23? Answer with the number only.",
+      "expected": "391"
+    },
+    {
+      "case_id": "qa-element",
+      "prompt": "Which chemical element has atomic number 74? Answer with the element name only.",
+      "expected": "Tungsten"
+    },
+    {
+      "case_id": "qa-author",
+      "prompt": "Who wrote the novel 'Pride and Prejudice'? Answer with the author's full name only.",
+      "expected": "Jane Austen"
+    }
+  ],
+  "needle_sizes": [
+    1000,
+    8000,
+    32000
+  ]
+}

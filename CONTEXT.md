@@ -78,6 +78,9 @@ Later changes should follow that rule.
 - **Kept the `src` package name.** Renaming to `tokenselect` with a `pyproject.toml` is a pure-move change that
   should be its own commit.
 - **No AI attribution in this repository.** Set in `.claude/settings.json` and `AGENTS.md`.
+- **One Pages workflow.** `pages.yml` publishes only `site/`. GitHub's starter `static.yml` (added when Pages
+  was switched to GitHub Actions) was removed: it published the whole repository on every push to `master`, which
+  would replace the report with a 404 on the next push that didn't touch `site/`.
 
 ## Should this repository adopt automated agentic dev workflows? (assessment, December 2026)
 

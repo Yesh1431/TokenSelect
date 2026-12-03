@@ -1,121 +1,164 @@
 # TokenSelect
 
-A plug-and-play platform that helps companies benchmark LLMs, compare quality vs token cost, and choose the best model for each task.
+Benchmark any LLM endpoint on your own prompts, then compare models on quality, token usage, cost and latency.
 
-## Features
+- **Any provider**: register an HTTP endpoint (OpenAI-compatible, Anthropic-compatible, or custom JSON with your own
+  request template and response paths). OpenAI/Anthropic SDK connectors are built in as well.
+- **Benchmark runner**: every prompt × every model, run concurrently. Every pair is stored, failures included.
+- **Metrics**: tokens (estimated when an endpoint doesn't report usage), cost from your pricing, latency, and
+  quality scored against `expected_output`.
+- **Recommendations**: best quality, lowest cost, fastest, and a weighted balance.
+- **Report website**: a static site (`site/`) you can open locally or publish with GitHub Pages.
 
-- **Multi-provider support**: OpenAI, Anthropic, and more
-- **Benchmark runner**: Execute prompts across multiple models
-- **Metrics tracking**: Cost, latency, tokens, and quality
-- **Comparison dashboard**: Visual model comparison
-- **Recommendations**: Data-driven model selection
+## Quick start
 
-## Quick Start
-
-### Installation
+Python 3.11+ (3.11 has the most reliable wheels on Windows).
 
 ```bash
-git pull
-python -m pip install --upgrade pip
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+cp .env.example .env               # then edit
 ```
 
-> **Python version note:** Python **3.11+** is supported, and dependencies are split by Python version in `requirements.txt`.  
-> If pip still shows `Collecting pandas==2.1.4`, you are on an older checkout—run `git pull` and reinstall.
+### Windows troubleshooting
 
-### Windows + Python 3.14 troubleshooting
-
-If installation fails on Windows with Python **3.14** (commonly when building `tiktoken`, `pydantic-core`, or `pillow` from source), use Python **3.11** (recommended) or **3.12** for this project.
-
-In PowerShell:
+If install fails on Python 3.14 (source builds of `pydantic-core` etc.), use Python 3.11:
 
 ```powershell
-py -0
-py -3.11 -m venv venv
-.\venv\Scripts\activate
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip setuptools wheel
 pip install -r requirements.txt
 ```
 
-If Python 3.11 is not installed, install it from python.org and re-run the same commands.
-
-> **Recommendation:** use Python **3.11** for the most reliable wheels across FastAPI, Streamlit, `tiktoken`, `pydantic-core`, and `pillow`.
-
-### Virtual environment activation
-
-- **PowerShell (Windows)**
-  ```powershell
-  .venv\Scripts\Activate.ps1
-  ```
-- **Command Prompt (Windows)**
-  ```cmd
-  .venv\Scripts\activate.bat
-  ```
-- **bash/zsh (Linux/macOS/Git Bash)**
-  ```bash
-  source .venv/bin/activate
-  ```
-
-### Configuration
-
-1. Copy `.env.example` to `.env`
-2. Set your API keys (and optional custom endpoints):
-   ```
-   OPENAI_API_KEY=your_key_here
-   ANTHROPIC_API_KEY=your_key_here
-
-   # Optional: use gateway/proxy-compatible endpoints instead of provider defaults
-   OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
-   ANTHROPIC_BASE_URL=https://your-anthropic-compatible-endpoint
-   ```
-
-### Run API Server
+## Run the API
 
 ```bash
 python -m uvicorn src.api.app:app --reload
 ```
 
-### Run Dashboard
+Interactive docs: http://localhost:8000/docs. Data goes to `DATABASE_URL` (default: `./tokenselect.db`).
+
+### 1. Register a model endpoint
+
+API keys are never stored: put the key in an environment variable and give its name.
 
 ```bash
-streamlit run src/dashboard/streamlit_app.py
+curl -X POST localhost:8000/models -H 'content-type: application/json' -d '{
+  "model_id": "kimi-k2",
+  "provider": "Kimi",
+  "model_name": "kimi-k2",
+  "endpoint_url": "https://api.example.com/v1/chat/completions",
+  "request_format": "openai_compatible",
+  "auth_type": "bearer",
+  "auth_env_var": "KIMI_API_KEY",
+  "pricing_input_per_1k": 0.001,
+  "pricing_output_per_1k": 0.002
+}'
 ```
 
-## Architecture
+Check the connection with `POST /models/{model_id}/test`.
+
+For a custom API, use `"request_format": "custom_json"` with a template and response paths:
+
+```json
+{
+  "request_template": "{\"input\": \"{{prompt}}\", \"model\": \"{{model}}\"}",
+  "response_text_path": "output.text",
+  "usage_input_path": "usage.in",
+  "usage_output_path": "usage.out"
+}
+```
+
+Paths accept `a.b.0.c` or `a.b[0].c`. If usage paths are missing, tokens are estimated and flagged.
+
+### 2. Run a benchmark
+
+```bash
+curl -X POST localhost:8000/benchmark/run -H 'content-type: application/json' -d '{
+  "name": "support_qa",
+  "task_type": "customer_support",
+  "models": [{"model_id": "kimi-k2"}],
+  "prompts": [
+    {"prompt_text": "What is the capital of France?", "expected_output": "Paris"}
+  ]
+}'
+```
+
+Then `GET /benchmark/{run_id}` for results and `POST /recommend` with `{"run_id": "..."}` for recommendations.
+Quality is only scored for prompts that have an `expected_output`.
+
+### Use it from Python
+
+```python
+import asyncio
+from src.storage import init_db
+from src.benchmarks import BenchmarkRunner
+
+db = init_db()
+with db.session_scope() as session:
+    run_id = asyncio.run(BenchmarkRunner(session).run_benchmark(
+        benchmark_name="support_qa",
+        prompts=[{"prompt_text": "How do I reset my password?"}],
+        models=[{"model_id": "kimi-k2"}],
+    ))
+```
+
+## Report website
+
+Export results to static JSON, then view the site:
+
+```bash
+python -m src.export --out site/data
+```
+
+```bash
+python -m http.server 8080 --directory site
+```
+
+Open http://localhost:8080. By default the export leaves out endpoint URLs, key variable names, prompts and
+responses; add `--include-responses` to include prompts and responses. Use `--run RUN_ID` (repeatable) to export
+selected runs.
+
+### Publish with GitHub Pages
+
+1. In the repository: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Commit `site/data` and push to `master`. `.github/workflows/pages.yml` publishes `site/`.
+
+A Pages site is public (private Pages needs GitHub Enterprise Cloud), so review the exported data before pushing.
+The data committed today is demo data from mock endpoints.
+
+## Postgres via Docker
+
+```bash
+docker compose up --build
+```
+
+The API container uses `DATABASE_URL=postgresql://postgres:postgres@postgres:5432/tokenselect`.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+## Layout
 
 ```
 src/
-├── connectors/     # Provider integrations (OpenAI, Anthropic)
-├── benchmarks/     # Benchmark runner
-├── metrics/        # Cost, token, latency, quality calculations
-├── analytics/      # Comparison and recommendations
-├── storage/        # Database models and connections
-├── api/            # FastAPI REST API
-└── dashboard/      # Streamlit UI
+├── connectors/   # generic HTTP connector, response mapping, token estimate, SDK connectors
+├── benchmarks/   # benchmark runner
+├── metrics/      # aggregation, cost, tokens, latency, quality, scoring
+├── analytics/    # comparison table
+├── storage/      # SQLAlchemy models, DB setup, repository (all queries)
+├── api/          # FastAPI app and routes
+└── export.py     # JSON export for the report site
+site/             # static report website (GitHub Pages)
+docs/             # product spec and MVP guide
 ```
 
-## Usage Example
-
-```python
-from src.benchmarks import BenchmarkRunner
-from src.storage import init_db
-
-# Initialize database
-init_db()
-
-# Create runner
-runner = BenchmarkRunner(db_session=session)
-
-# Run benchmark
-run_id = await runner.run_benchmark(
-    benchmark_name="support_qa",
-    prompts=[{"prompt_text": "How do I reset my password?"}],
-    models=[
-        {"provider": "openai", "model_name": "gpt-3.5-turbo"},
-        {"provider": "anthropic", "model_name": "claude-3-sonnet-20240229"},
-    ],
-)
-```
+See `CONTEXT.md` for the history and design decisions, and `AGENTS.md` for contributor rules.
 
 ## License
 

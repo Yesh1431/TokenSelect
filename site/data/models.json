@@ -1,0 +1,61 @@
+{
+  "models": [
+    {
+      "model_id": "budget-lm",
+      "provider": "Demo Budget",
+      "model_name": "budget-lm",
+      "model_family": null,
+      "active_flag": true,
+      "http_method": "POST",
+      "auth_type": "none",
+      "request_format": "openai_compatible",
+      "response_text_path": null,
+      "usage_input_path": null,
+      "usage_output_path": null,
+      "usage_total_path": null,
+      "context_window": 8192,
+      "timeout_seconds": 60,
+      "retry_count": 0,
+      "pricing_input_per_1k": 0.0001,
+      "pricing_output_per_1k": 0.0002
+    },
+    {
+      "model_id": "sage-pro",
+      "provider": "Demo Sage",
+      "model_name": "sage-pro",
+      "model_family": null,
+      "active_flag": true,
+      "http_method": "POST",
+      "auth_type": "none",
+      "request_format": "openai_compatible",
+      "response_text_path": null,
+      "usage_input_path": null,
+      "usage_output_path": null,
+      "usage_total_path": null,
+      "context_window": 200000,
+      "timeout_seconds": 60,
+      "retry_count": 2,
+      "pricing_input_per_1k": 0.003,
+      "pricing_output_per_1k": 0.015
+    },
+    {
+      "model_id": "swift-mini",
+      "provider": "Demo Swift",
+      "model_name": "swift-mini",
+      "model_family": null,
+      "active_flag": true,
+      "http_method": "POST",
+      "auth_type": "none",
+      "request_format": "openai_compatible",
+      "response_text_path": null,
+      "usage_input_path": null,
+      "usage_output_path": null,
+      "usage_total_path": null,
+      "context_window": 32768,
+      "timeout_seconds": 60,
+      "retry_count": 2,
+      "pricing_input_per_1k": 0.00015,
+      "pricing_output_per_1k": 0.0006
+    }
+  ]
+}

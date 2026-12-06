@@ -5,6 +5,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from .. import licensing
 from ..benchmarks import BenchmarkError
 from ..benchmarks.cases import list_suites, load_suite
 from ..catalog import sync_suite_models
@@ -22,6 +23,7 @@ def suites():
 
 @router.post('/catalog/sync')
 def sync_catalog(suite: str = 'free', session: Session = Depends(get_db)):
+    licensing.require('live_runs')
     try:
         return sync_suite_models(session, load_suite(suite))
     except ValueError as exc:
@@ -33,6 +35,7 @@ async def start_suite(name: str):
     """Start a suite run in the background; poll /data/runs/{run_id}.json for progress."""
     from ..suite import prepare_suite  # local import: suite imports the runner
 
+    licensing.require('live_runs')
     session = db.get_session()
     try:
         runner, prepared = prepare_suite(session, name)

@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import licensing
 from .models import BenchmarkRun, Model, ModelRequest, Prompt, Recommendation
 
 # Columns of ``Model`` that make up a model/endpoint configuration.
@@ -56,10 +57,20 @@ def list_models(session: Session, active_only: bool = False) -> List[Model]:
     return list(session.scalars(stmt))
 
 
+def _check_model_limit(session: Session, existing: Optional[Model], values: Dict[str, Any]) -> None:
+    """Enforce the licensed number of active models when a model would become active."""
+    becomes_active = values.get('active_flag', True)
+    if becomes_active and not (existing is not None and existing.active_flag):
+        active = session.query(Model).filter(Model.active_flag.is_(True)).count()
+        licensing.check_model_limit(active)
+
+
 def create_model(session: Session, config: Dict[str, Any]) -> Model:
-    """Register a new model; raises ``ModelAlreadyExists`` on a duplicate id."""
+    """Register a new model; raises ``ModelAlreadyExists`` on a duplicate id and
+    ``licensing.LicenseError`` when the licensed model limit is reached."""
     if get_model(session, config['model_id']) is not None:
         raise ModelAlreadyExists(config['model_id'])
+    _check_model_limit(session, None, _clean(config))
     model = Model(**_clean(config))
     session.add(model)
     session.commit()
@@ -70,6 +81,7 @@ def upsert_model(session: Session, config: Dict[str, Any]) -> Model:
     """Insert the model, or update the fields given for an existing one."""
     values = _clean(config)
     model = get_model(session, values['model_id'])
+    _check_model_limit(session, model, values)
     if model is None:
         model = Model(**values)
         session.add(model)

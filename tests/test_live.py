@@ -84,7 +84,8 @@ def test_prepare_suite_without_models_fails(session, monkeypatch):
 
 
 @pytest.fixture
-def live_client(global_memory_db, monkeypatch):
+def live_client(global_memory_db, monkeypatch, license_issuer):
+    license_issuer('pro')  # starting runs from the API is a Pro feature
     fake_connectors(monkeypatch)
     monkeypatch.setattr(catalog, 'fetch_catalog', lambda client=None: CATALOG)
     monkeypatch.setattr('src.suite.load_suite', lambda name: SUITE)

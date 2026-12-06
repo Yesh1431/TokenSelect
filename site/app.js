@@ -8,6 +8,7 @@
   const POLL_MS = 3000;
   let pollTimer = null;
   let live = false;
+  let license = null;  // GET /license, live mode only
 
   // ---------------------------------------------------------------- data
 
@@ -238,16 +239,31 @@
   async function post(path) {
     const r = await fetch(path, { method: 'POST' });
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(body.detail || `HTTP ${r.status}`);
+    // 402 = a licensed limit was hit; the API sends { code, message } for people to read.
+    if (!r.ok) throw new Error(body.detail?.message || body.detail || `HTTP ${r.status}`);
     return body;
+  }
+
+  const licensed = (feature) => Boolean(license && license.features.includes(feature));
+  const TIER_NAMES = { free: 'Free tier', pro: 'Pro license', enterprise: 'Enterprise license' };
+
+  // Shown only when something needs attention: a license in grace, expired or not accepted.
+  function licenseNotice() {
+    if (!live || !license || !['grace', 'expired', 'invalid'].includes(license.state)) return '';
+    return `<div class="banner" role="status"><b>License:</b> ${esc(license.message)}</div>`;
   }
 
   function liveControls() {
     if (!live) return '';
-    return `<div class="actions">
-        <button class="btn btn-primary" type="button" data-action="run-suite">Run free suite</button>
-        <button class="btn btn-ghost" type="button" data-action="sync">Sync catalog</button>
-        <span class="note">Calls free OpenRouter models with your key; frontier models are listed for specs only.</span>
+    const allowed = licensed('live_runs');
+    const disabled = allowed ? '' : ' disabled aria-describedby="license-note"';
+    return `${licenseNotice()}<div class="actions">
+        <button class="btn btn-primary" type="button" data-action="run-suite"${disabled}>Run free suite</button>
+        <button class="btn btn-ghost" type="button" data-action="sync"${disabled}>Sync catalog</button>
+        <span class="note" id="license-note">${allowed
+          ? 'Calls free OpenRouter models with your key; frontier models are listed for specs only.'
+          : `Starting runs from the dashboard needs a Pro or Enterprise license (${esc(TIER_NAMES[license?.tier] || 'Free tier')} in use).
+             You can still run <code>python -m src.suite free</code> from a terminal.`}</span>
       </div><div class="toast" id="toast" role="status"></div>`;
   }
 
@@ -436,6 +452,7 @@
     const frontier = models.filter((m) => m.model_class === 'frontier');
     const largest = (list) => Math.max(0, ...list.map((m) => m.context_window || 0));
     app.innerHTML = `
+      ${licenseNotice()}
       <h1>Models</h1>
       <p class="muted">Free open models are benchmarked. Frontier models are listed with their published context
         window and price only; they are <b>not benchmarked</b> here. Endpoint URLs and key names are not published.</p>
@@ -482,6 +499,7 @@
     let running = false;
     try {
       if (!refresh) setLive((await load('data/index.json')).live);
+      license = live ? await load('license').catch(() => null) : null;
       if (view === 'run' && arg) running = await viewRun(decodeURIComponent(arg));
       else if (view === 'models') running = await viewModels();
       else running = await viewRuns();
@@ -497,8 +515,10 @@
   async function footer() {
     try {
       const index = await load('data/index.json');
+      const usage = license ? ` · ${TIER_NAMES[license.tier] || license.tier} · ${num(license.usage.active_models)}${
+        license.max_models == null ? '' : ` of ${num(license.max_models)}`} active models` : '';
       document.getElementById('generated').textContent = index.live
-        ? `Live from the local database · ${date(index.generated_at)}` : `Data exported ${date(index.generated_at)}`;
+        ? `Live from the local database · ${date(index.generated_at)}${usage}` : `Data exported ${date(index.generated_at)}`;
     } catch { /* shown by the view */ }
   }
 

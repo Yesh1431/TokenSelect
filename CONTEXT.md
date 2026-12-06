@@ -94,6 +94,24 @@ succeeded in both. Failures are kept as data: upstream 429s (Google's free pool 
 budget before answering. Every model that answered found the needle at 1K, 8K and 32K tokens; the largest prompt
 used up to 9.2% of a window (Liquid LFM, 262K). Spend: $0.
 
+## Licensing (December 2026)
+
+Request: "build licensing around this", to fit the enterprise plan: signed keys verified offline, tiers with
+feature entitlements, seat and model limits, expiry with grace, and clear UI/API messages at a limit.
+
+| Piece | Where |
+|---|---|
+| Key format | `TS1.<base64url JSON payload>.<base64url Ed25519 signature>`; payload: `license_id`, `customer`, `tier`, `issued_at`, `expires_at`, `grace_days`, optional `seats`, `max_models`, extra `features`. Verified with `src/licensing/public_key.pem`. |
+| Tiers | `TIERS` in `src/licensing/__init__.py`: Free (5 active models, 1 seat), Pro (25 models, 5 seats, `live_runs`, `response_export`), Enterprise (unlimited models, seats per contract, same features). A starting point to retune. |
+| States | `none` / `invalid` → Free; `valid`; `grace` (after expiry, default 14 days, features kept, warning); `expired` → Free. |
+| Enforcement | Model limit in `repository.create_model/upsert_model` (counts active models only, so frontier spec rows don't count). `live_runs` on `POST /suites/{name}/start` and `POST /catalog/sync`; `response_export` on `export_all(include_responses=True)`. CLI runs stay free. |
+| API / UI | `LicenseError` → 402 `{detail: {code, message, tier, ...}}`; `GET /license` (tier, state, limits, expiry, `usage.active_models`). Live dashboard: banner for grace/expired/invalid, run buttons disabled with an explanation when `live_runs` is missing, tier and model usage in the footer. |
+| Tooling | `python -m src.licensing keygen / issue / status`. `.gitignore` ignores `*license*.pem` and `*.lic`. |
+| Tests | `tests/test_licensing.py` (18), `license_issuer` fixture in `tests/conftest.py` with a throwaway key. |
+
+Not done, needs the maintainer: run `keygen` and commit `public_key.pem` (until then no key verifies), and pick
+the repository's legal license (the README says MIT but there is no LICENSE file).
+
 ## Decision log
 
 - **Generic HTTP connector before more UI.** The spec's endpoint registry was stored but never executed; nothing
@@ -125,6 +143,15 @@ used up to 9.2% of a window (Liquid LFM, 262K). Spend: $0.
   export keeps only the message.
 - **Fonts and buttons.** The maintainer disliked the previous system-font look; switched to Manrope, Space
   Grotesk and JetBrains Mono with pill buttons. Fonts load from Google Fonts and fall back to system fonts.
+- **Offline-verified signed keys.** Self-hosted enterprise installs often have no outbound internet, so keys are
+  checked locally (Ed25519, `cryptography`), with no license server. Revocation therefore relies on expiry dates.
+- **Licensing is a commercial gate, not copy protection.** The code is public; anyone can edit out a check. The
+  keys make terms explicit and honest customers compliant; contracts do the rest. Don't spend effort on
+  obfuscation.
+- **Fail open to Free.** A broken or expired key degrades to the Free tier with a message; it never stops the
+  app or loses data.
+- **Seats are recorded, not enforced.** There are no user accounts yet (enterprise Phase 1 adds SSO); seats are
+  carried in the key and shown so they can be enforced once login exists.
 - **One Pages workflow.** `pages.yml` publishes only `site/`. GitHub's starter `static.yml` (added when Pages
   was switched to GitHub Actions) was removed: it published the whole repository on every push to `master`, which
   would replace the report with a 404 on the next push that didn't touch `site/`.

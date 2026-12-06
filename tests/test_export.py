@@ -42,7 +42,8 @@ def test_export_shape_and_privacy_defaults(session, tmp_path, monkeypatch):
     assert run['prompts'][0]['has_expected_output'] is True
 
 
-def test_export_with_responses_and_run_filter(session, tmp_path, monkeypatch):
+def test_export_with_responses_and_run_filter(session, tmp_path, monkeypatch, license_issuer):
+    license_issuer('pro')  # exporting responses is a licensed feature
     run_id = seed(session, monkeypatch)
     seed(session, monkeypatch)
     index = export_all(session, tmp_path, run_ids=[run_id], include_responses=True)

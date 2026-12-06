@@ -90,6 +90,7 @@ python -m pytest -q                              # must pass before any commit
 python -m uvicorn src.api.app:app --reload       # API + live dashboard on :8000 (site at /, docs at /docs)
 python -m src.catalog --suite free               # sync suite models from OpenRouter's public catalog
 python -m src.suite free                         # run a suite (needs OPENROUTER_API_KEY; free models only)
+python -m src.licensing status                   # show the license tier, limits and expiry in effect
 python -m src.export --out site/data             # refresh the static report data
 python -m http.server 8080 --directory site      # view the static report locally
 ```
@@ -104,6 +105,7 @@ python -m http.server 8080 --directory site      # view the static report locall
 | Suites (prompt sets + model lists) | `configs/suites/<name>.json`; loaded and turned into prompts by `src/benchmarks/cases.py` (QA cases, needle-in-a-haystack cases) |
 | Running a suite (CLI and API) | `src/suite.py` — `prepare_suite()` is shared by `python -m src.suite` and `POST /suites/{name}/start` |
 | Model metadata from OpenRouter | `src/catalog.py` — free models get a working endpoint config; frontier models are stored inactive (`active_flag=False`, specs only) |
+| Licensing | `src/licensing/` — `current()` (key → tier, limits, state), `require(feature)`, `check_model_limit()`; tiers in `TIERS`; key tooling in `__main__.py`. `LicenseError` becomes HTTP 402 in `src/api/app.py`; `GET /license` in `routes_license.py` |
 | Per-model aggregation | `src/metrics/aggregate.py` (reuse it; don't write another group-by loop) |
 | Recommendations | `src/metrics/scoring.py` |
 | All database reads/writes | `src/storage/repository.py` |
@@ -127,6 +129,11 @@ python -m http.server 8080 --directory site      # view the static report locall
 9. Catalog-synced models carry `model_class` (`free` / `frontier`) and `source='openrouter'`; manual entries
    have `source='manual'` and no class. `context_utilization` is `input_tokens / context_window` and stays empty
    when the window is unknown or the request failed.
+
+10. Licensing never breaks an install: a missing, invalid or expired key means the Free tier, not an error.
+    Gate new paid features with `licensing.require('<feature>')` and add the feature to `TIERS` and
+    `FEATURE_NAMES`. The model limit is enforced in `repository` (every model write goes through it). The
+    private signing key is never committed; tests use a throwaway key (`license_issuer` fixture).
 
 ## Definition of done
 

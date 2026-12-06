@@ -43,3 +43,7 @@ htmlcov/
 
 # Local agent settings
 .claude/settings.local.json
+
+# License signing keys and license files: never commit
+*license*.pem
+*.lic

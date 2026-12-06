@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from dotenv import load_dotenv
 from sqlalchemy.orm import Session
 
+from . import licensing
 from .analytics import create_comparison_table
 from .metrics import recommend_best_model
 from .storage import Prompt, init_db, repository
@@ -151,6 +152,8 @@ def export_all(
     label: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Write ``index.json``, ``models.json`` and ``runs/<id>.json`` under ``out_dir``."""
+    if include_responses:
+        licensing.require('response_export')
     out_dir = Path(out_dir)
     runs_dir = out_dir / 'runs'
     if runs_dir.exists():

@@ -139,6 +139,44 @@ their published context window and price are shown.
 Free models are rate-limited (about 20 requests a minute, and daily caps); rate-limited requests are recorded as
 errors rather than hidden. Edit `configs/suites/free.json` to change models or cases.
 
+## Product tiers and license keys
+
+Without a license key TokenSelect runs as the **Free** tier. A signed key unlocks **Pro** or **Enterprise**:
+
+| | Free | Pro | Enterprise |
+|---|---|---|---|
+| Benchmarks, suites and exports from the command line | ✓ | ✓ | ✓ |
+| Active models | 5 | 25 | unlimited |
+| Start runs and catalog syncs from the dashboard/API (`live_runs`) | — | ✓ | ✓ |
+| Export prompts and responses (`--include-responses`) | — | ✓ | ✓ |
+| Seats (recorded in the key; enforced once login exists) | 1 | 5 | per contract |
+
+Install a key with an environment variable or a file:
+
+```
+TOKENSELECT_LICENSE=TS1....
+# or
+TOKENSELECT_LICENSE_FILE=/path/to/tokenselect.lic
+```
+
+Keys are checked offline (Ed25519 signature, no network call). After the expiry date a key keeps working for a
+grace period (14 days by default) with a warning, then the install falls back to Free. When a limit is hit, the
+API answers `402` with `{"detail": {"code": "model_limit" | "feature_not_licensed", "message": "..."}}` and the
+dashboard shows the message. `GET /license` shows the tier, limits, expiry and usage.
+
+Issuing keys (maintainer only):
+
+```bash
+python -m src.licensing keygen --private-key ~/tokenselect-license.pem
+```
+
+```bash
+python -m src.licensing issue --private-key ~/tokenselect-license.pem --tier pro --customer "Acme" --expires 2027-12-31
+```
+
+`keygen` writes the public key to `src/licensing/public_key.pem` (commit it); keep the private key outside the
+repository. Until a public key is committed, every key is reported as not verifiable and the Free tier applies.
+
 ## Report website
 
 Export results to static JSON, then view the site:
@@ -187,6 +225,7 @@ src/
 ├── analytics/    # comparison table
 ├── storage/      # SQLAlchemy models, DB setup, repository (all queries)
 ├── api/          # FastAPI app and routes
+├── licensing/    # license keys, tiers, limits (python -m src.licensing)
 ├── catalog.py    # sync model specs from OpenRouter's catalog
 ├── suite.py      # run a suite from configs/suites/
 └── export.py     # JSON export for the report site (also served live by the API)

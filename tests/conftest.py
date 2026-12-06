@@ -43,3 +43,30 @@ def global_memory_db(monkeypatch):
     global_db.connect('sqlite://').create_tables()
     yield global_db
     global_db.close()
+
+
+@pytest.fixture
+def license_issuer(tmp_path, monkeypatch):
+    """Use a throwaway signing key. Returns ``issue(tier, expires='2099-12-31', **extra)``,
+    which signs a license and makes it the active one (``TOKENSELECT_LICENSE``)."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from src import licensing
+
+    private_key = Ed25519PrivateKey.generate()
+    public_path = tmp_path / 'public_key.pem'
+    public_path.write_bytes(private_key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+    monkeypatch.setattr(licensing, 'PUBLIC_KEY_PATH', public_path)
+    monkeypatch.delenv('TOKENSELECT_LICENSE', raising=False)
+    monkeypatch.delenv('TOKENSELECT_LICENSE_FILE', raising=False)
+
+    def issue(tier, expires='2099-12-31', activate=True, **extra):
+        key = licensing.encode_key({'tier': tier, 'customer': 'Test Co', 'license_id': 'lic-1',
+                                    'expires_at': expires, **extra}, private_key)
+        if activate:
+            monkeypatch.setenv('TOKENSELECT_LICENSE', key)
+        return key
+    issue.private_key = private_key
+    return issue

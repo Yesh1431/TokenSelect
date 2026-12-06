@@ -106,6 +106,7 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
 | 4 | Interrupted runs | Background runs live in the API process, so a restart used to leave a run `running` forever and the site polled it forever. At startup the API now calls `repository.mark_interrupted_runs()` (`running` → `interrupted`); the site shows "Interrupted" and stops polling. Failed rows of an interrupted run can be retried; pairs that never started have no row and can't be rebuilt (prompts aren't linked to runs), so start a new run for those. |
 | 5 | Existing databases | `Database.create_tables()` now adds columns that exist in the models but not in the database (nullable ones only, via `ALTER TABLE … ADD COLUMN`), so a `tokenselect.db` from before the live change keeps working with its data. A missing *required* column raises a clear error instead. Verified on a database built with the schema at `0b4732c`. |
 | 6 | Quality matching | An exact match now ignores case, surrounding quotes/backticks/markdown emphasis and trailing punctuation, so `"Saturn."` or `**Saturn**` scores 1.0 instead of the 0.7 partial-match score. Signs and inner text still count (`-5` ≠ `5`). Scores are computed when a run executes, so existing rows keep their scores; the published runs had no affected answers. |
+| 7 | Needle table | Under the needle chart, a table shows each model × prompt size as Found / Missed / Error / — (not run), because overlapping lines at 100% hid which model did what. |
 
 ## Decision log
 
@@ -190,5 +191,4 @@ Readiness ladder:
 - `POST /benchmark/run` still waits for all calls; suites already run in the background
   (`POST /suites/{name}/start`). A restart marks unfinished runs `interrupted`; resuming their never-started
   pairs would need prompts linked to runs (or pending rows written at prepare time).
-- Needle chart: when every model scores 100% the lines overlap; a table or small multiples would read better.
 - Larger needle sizes (128K+) once rate limits allow.

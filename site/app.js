@@ -351,6 +351,14 @@
       const ok = rows.filter((r) => r.status === 'success');
       return ok.length ? ok.reduce((s2, r) => s2 + (r.quality_score || 0), 0) / ok.length : null;
     };
+    // Exact outcome per (model, size) for the table under the chart, where overlapping lines hide detail.
+    const needleOutcome = (model, size) => {
+      const rows = results.filter((r) => r.model_id === model && sizeOf.get(r.prompt_id) === size);
+      if (!rows.length) return '<span class="muted">—</span>';
+      const score = needleCell(model, size);
+      if (score == null) return '<span class="status partial">Error</span>';
+      return score >= 1 ? '<span class="status ok">Found</span>' : '<span class="status bad">Missed</span>';
+    };
     const recs = recommendation ? Object.entries(recommendation.recommendations) : [];
     const recValue = (kind, rec) => (kind === 'best_cost' ? `${money(rec.score)} / request`
       : kind === 'best_speed' ? `${ms(rec.score)} avg`
@@ -403,7 +411,11 @@
           ${hasUtilization ? `<div class="chart surface"><h3>Context window used</h3>
             <p class="hint">Largest prompt as a share of each model's window.</p>
             <div class="plot" id="c-util"></div></div>` : ''}
-        </div>` : ''}
+        </div>
+        ${sizes.length ? `<h3 class="subhead">Needle results by prompt size</h3>${table([
+          { label: 'Model', render: (m) => esc(m) },
+          ...sizes.map((size) => ({ label: `${tokensShort(size)} tokens`, render: (m) => needleOutcome(m, size) })),
+        ], models)}` : ''}` : ''}
         <h2>Comparison table</h2>
         ${table([
           { label: 'Model', render: (r) => esc(r.model_id) },

@@ -79,7 +79,7 @@ key, a real-time dashboard, **no money** (the key is limited to $0).
 | Suite runner | `src/suite.py` (`python -m src.suite free [--no-sync]`) | `prepare_suite()` registers the run for active free models; shared by the CLI and the API. |
 | Runner split | `src/benchmarks/runner.py` | `prepare()` (validate, create run with `total_requests`, prompts with `case_id`/`context_size`) and `execute()` (calls models, writes each row as it finishes, so progress is visible). `run_benchmark()` = both. Rows get `context_utilization`. |
 | Connector | `src/connectors/http_connector.py` | Honors `Retry-After` (capped at 60 s); an empty answer with `finish_reason=length` is reported as "No answer: hit max_tokens…" instead of a path error. |
-| Schema | `src/storage/models.py` | `Model.model_class`, `Model.source`; `Prompt.case_id`, `Prompt.context_size`; `BenchmarkRun.total_requests`; `ModelRequest.context_utilization`. (Existing SQLite files need recreating: no migrations yet.) |
+| Schema | `src/storage/models.py` | `Model.model_class`, `Model.source`; `Prompt.case_id`, `Prompt.context_size`; `BenchmarkRun.total_requests`; `ModelRequest.context_utilization`. (Existing databases gain these columns automatically since improvement step 5.) |
 | Metrics | `src/metrics/aggregate.py`, `src/analytics/comparison.py` | `avg_context_utilization`, `max_context_utilization` per model. |
 | Export | `src/export.py` | `build_index()` (used by the CLI and the live API), `run_summary()`, `public_error()` (reduces `HTTP NNN: {json}` provider bodies to their message; they can contain an account `user_id`). |
 | Live API | `src/api/routes_live.py`, `src/api/app.py` | `GET /suites`, `POST /catalog/sync?suite=`, `POST /suites/{name}/start` (202, runs in the background with its own session), `GET /data/index.json`, `/data/models.json`, `/data/runs/{id}.json` (same documents as the static export, `live: true`). `site/` is mounted at `/` after all routes. |
@@ -104,6 +104,7 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
 | 2 | Fair recommendations | The published run named Gemma best quality, cost *and* balanced while only 25% of its requests succeeded: quality was averaged over successful answers only, success rate was ignored, and an all-$0 cost tie was "won" arbitrarily. Now `model_stats` adds `accuracy` (failed attempts at scored prompts count as wrong; prompts nobody could score don't count), the balanced score uses accuracy plus a `reliability` term (0.5 × success rate), "fastest" only considers models that answered ≥ 50%, and there is no "lowest cost" pick when every model costs the same (`notes`). The site shows accuracy, "answered %" on each pick, and the note. `site/data` re-exported from the same two runs (no new calls): best quality and balanced are now Nemotron 3 Ultra (100% answered, 100% accurate). |
 | 3 | Rate limits | Pacing: suites set `requests_per_minute` (free: 16, under OpenRouter's 20/min free limit); `BenchmarkRunner(requests_per_minute=…)` spaces call starts. Retry: `BenchmarkRunner.prepare_retry(run_id)` re-runs only the failed pairs and `repository.replace_request` overwrites their rows in place, so a run still has exactly one row per prompt × model; the run status is recomputed over all rows. Exposed as `python -m src.suite free --retry RUN_ID`, `POST /benchmark/{run_id}/retry-failed?suite=free` (background) and a "Retry N failed" button on run pages in live mode. |
 | 4 | Interrupted runs | Background runs live in the API process, so a restart used to leave a run `running` forever and the site polled it forever. At startup the API now calls `repository.mark_interrupted_runs()` (`running` → `interrupted`); the site shows "Interrupted" and stops polling. Failed rows of an interrupted run can be retried; pairs that never started have no row and can't be rebuilt (prompts aren't linked to runs), so start a new run for those. |
+| 5 | Existing databases | `Database.create_tables()` now adds columns that exist in the models but not in the database (nullable ones only, via `ALTER TABLE … ADD COLUMN`), so a `tokenselect.db` from before the live change keeps working with its data. A missing *required* column raises a clear error instead. Verified on a database built with the schema at `0b4732c`. |
 
 ## Decision log
 
@@ -136,6 +137,9 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
   export keeps only the message.
 - **Fonts and buttons.** The maintainer disliked the previous system-font look; switched to Manrope, Space
   Grotesk and JetBrains Mono with pill buttons. Fonts load from Google Fonts and fall back to system fonts.
+- **Column sync, not Alembic (yet).** Every schema change so far added nullable columns, which a 20-line check at
+  startup handles on SQLite and Postgres. Alembic adds a dependency and a migrations folder for problems this
+  project doesn't have yet; adopt it at the first rename, type change or required column.
 - **Retry overwrites, it doesn't append.** Keeping one row per pair keeps every metric and chart honest about
   what a run measured; the replaced error is gone, which is acceptable because the run is about the models, not
   the outage. Upstream 429s (a provider's shared free pool) can't be avoided by pacing, only retried later.
@@ -180,8 +184,8 @@ Readiness ladder:
 - Better quality scoring (rubrics or an LLM judge); today a partial match caps at 0.7.
 - Agent-step token analytics (spec Phase 5), reliability metrics (timeouts, retries), CSV export.
 - `configs/*.yaml` are still not loaded by anything; either wire them in or delete them.
-- `pyproject.toml` + rename `src` → `tokenselect`; Alembic migrations once the schema settles (existing SQLite
-  files need recreating after this change: new columns are not migrated).
+- `pyproject.toml` + rename `src` → `tokenselect`; Alembic migrations for the first non-additive schema change
+  (renames, type changes, new required columns). Additive nullable columns are handled at startup.
 - `POST /benchmark/run` still waits for all calls; suites already run in the background
   (`POST /suites/{name}/start`). A restart marks unfinished runs `interrupted`; resuming their never-started
   pairs would need prompts linked to runs (or pending rows written at prepare time).

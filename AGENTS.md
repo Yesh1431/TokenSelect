@@ -124,6 +124,8 @@ python -m http.server 8080 --directory site      # view the static report locall
    (reduced by `export.public_error`, since they can contain account ids) unless explicitly asked
    (`--include-responses`), because the site can be public. The live `/data` endpoints use the same export code.
 7. The database is chosen only by `DATABASE_URL` (default SQLite `./tokenselect.db`).
+   New columns must be nullable (or the change needs a real migration): `Database.create_tables()` adds
+   missing nullable columns to existing databases and refuses missing required ones.
 8. Frontier models are never benchmarked without the maintainer's explicit decision to spend money: they are
    synced with `active_flag=False` and shown as "not benchmarked". The OpenRouter key has a $0 limit.
 9. Catalog-synced models carry `model_class` (`free` / `frontier`) and `source='openrouter'`; manual entries

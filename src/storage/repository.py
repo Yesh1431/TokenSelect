@@ -145,6 +145,15 @@ def finish_run(session: Session, run_id: str, status: str) -> None:
         session.commit()
 
 
+def mark_interrupted_runs(session: Session) -> int:
+    """Mark runs still 'running' as 'interrupted'. Call at startup: no run survives a process restart."""
+    runs = list(session.scalars(select(BenchmarkRun).where(BenchmarkRun.status == 'running')))
+    for run in runs:
+        run.status = 'interrupted'
+    session.commit()
+    return len(runs)
+
+
 def get_run(session: Session, run_id: str) -> Optional[BenchmarkRun]:
     return session.get(BenchmarkRun, run_id)
 

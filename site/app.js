@@ -48,6 +48,7 @@
       completed_with_errors: ['partial', 'Some errors'],
       failed: ['bad', 'Failed'],
       running: ['running', 'Running'],
+      interrupted: ['bad', 'Interrupted'],
     };
     const [cls, label] = map[status] || ['partial', status || 'Unknown'];
     return `<span class="status ${cls}">${esc(label)}</span>`;

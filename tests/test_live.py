@@ -10,7 +10,8 @@ from src import catalog
 from src.api.app import app
 from src.benchmarks.cases import build_prompts, list_suites, load_suite, needle_case
 from src.connectors import ConnectorFactory, GenericHTTPConnector
-from src.storage import repository
+from src.storage import Database, init_db, repository
+from src.storage import db as global_db
 from src.suite import prepare_suite
 
 from .conftest import make_transport, openai_body
@@ -135,3 +136,20 @@ def test_retry_failed_endpoint_reruns_only_errors(live_client, monkeypatch):
     assert run['run']['status'] == 'completed'
     assert [r['status'] for r in run['results']] == ['success', 'success']
     assert live_client.post(f'/benchmark/{run_id}/retry-failed?suite=test').status_code == 400  # nothing left
+
+
+def test_runs_left_running_are_marked_interrupted_at_startup(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'stale.db'}"
+    earlier = Database(url).connect().create_tables()  # a previous API process
+    with earlier.session_scope() as session:
+        stale = repository.create_run(session, 'stale', 'general', total_requests=4).run_id
+    earlier.close()
+
+    monkeypatch.setattr('src.api.app.init_db', lambda: init_db(url))
+    with TestClient(app):  # startup
+        pass
+    global_db.close()
+    later = Database(url).connect()
+    with later.session_scope() as session:
+        assert repository.get_run(session, stale).status == 'interrupted'
+    later.close()

@@ -153,3 +153,10 @@ def test_runs_left_running_are_marked_interrupted_at_startup(tmp_path, monkeypat
     with later.session_scope() as session:
         assert repository.get_run(session, stale).status == 'interrupted'
     later.close()
+
+
+def test_suites_endpoint_reports_request_count_and_pacing(live_client):
+    suites = live_client.get('/suites').json()['suites']
+    expected = len(build_prompts(SUITE)) * len(SUITE['free_models'])
+    assert suites and all(s['requests'] == expected for s in suites)
+    assert all(s['requests_per_minute'] == SUITE.get('requests_per_minute') for s in suites)

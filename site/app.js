@@ -244,12 +244,17 @@
     return body;
   }
 
-  function liveControls() {
+  // A suite run makes `requests` calls paced at `requests_per_minute`; free models also have a daily cap.
+  function liveControls(busy, suite) {
     if (!live) return '';
+    const hint = suite && suite.requests ? `${num(suite.requests)} requests`
+      + (suite.requests_per_minute ? ` · at least ${num(Math.ceil(suite.requests / suite.requests_per_minute))} min` : '')
+      + ' · counts against the free daily request limit.' : '';
     return `<div class="actions">
-        <button class="btn btn-primary" type="button" data-action="run-suite">Run free suite</button>
+        <button class="btn btn-primary" type="button" data-action="run-suite"${busy ? ' disabled' : ''}>Run free suite</button>
         <button class="btn btn-ghost" type="button" data-action="sync">Sync catalog</button>
-        <span class="note">Calls free OpenRouter models with your key; frontier models are listed for specs only.</span>
+        <span class="note">${busy ? 'A run is in progress; wait for it to finish before starting another.'
+          : `${esc(hint)} Frontier models are listed for specs only.`}</span>
       </div><div class="toast" id="toast" role="status"></div>`;
   }
 
@@ -278,7 +283,7 @@
     } catch (err) {
       say(err.message, true);
     } finally {
-      button.disabled = false;
+      if (button.isConnected) button.disabled = false;
     }
   });
 
@@ -293,6 +298,7 @@
     const index = await load('data/index.json');
     const runs = index.runs || [];
     setLive(index.live);
+    const suite = live ? await load('suites').then((d) => d.suites.find((x) => x.id === 'free')).catch(() => null) : null;
     const cost = runs.reduce((s, r) => s + (r.total_cost || 0), 0);
     const tokens = runs.reduce((s, r) => s + (r.total_tokens || 0), 0);
     const requests = runs.reduce((s, r) => s + (r.requests || 0), 0);
@@ -302,7 +308,7 @@
       ${index.label ? `<div class="banner">${esc(index.label)}</div>` : ''}
       <h1>Benchmark runs</h1>
       <p class="muted">Every prompt is sent to every model; each pair is one request.</p>
-      ${liveControls()}
+      ${liveControls(runs.some((r) => r.status === 'running'), suite)}
       <div class="tiles">
         ${tile('Runs', num(runs.length))}
         ${tile('Requests', num(requests), `${pct(requests ? ok / requests : null)} succeeded`)}
@@ -360,10 +366,16 @@
       return score >= 1 ? '<span class="status ok">Found</span>' : '<span class="status bad">Missed</span>';
     };
     const recs = recommendation ? Object.entries(recommendation.recommendations) : [];
+    const stats = (rec) => recommendation.all_models?.[rec.model_id] || {};
+    const sameCost = (recommendation?.notes || []).includes('All models cost the same');
+    // Plain reasons; the balanced pick lists the measures it weighs instead of its raw score.
     const recValue = (kind, rec) => (kind === 'best_cost' ? `${money(rec.score)} / request`
       : kind === 'best_speed' ? `${ms(rec.score)} avg`
-        : kind === 'best_quality' ? `${pct(rec.score)} accuracy` : `score ${num(rec.score, 3)}`);
-    const answered = (rec) => recommendation.all_models?.[rec.model_id]?.success_rate;
+        : kind === 'best_quality' ? `${pct(rec.score)} accuracy`
+          : [stats(rec).accuracy != null ? `${pct(stats(rec).accuracy)} accuracy` : '',
+            `${ms(stats(rec).avg_latency_ms)} avg`,
+            sameCost ? '' : `${money(stats(rec).avg_cost)} / request`].filter(Boolean).join(' · '));
+    const answered = (rec) => stats(rec).success_rate;
     const notes = (recommendation && recommendation.notes) || [];
 
     app.innerHTML = `
@@ -535,7 +547,17 @@
   const toggle = document.querySelector('.theme-toggle');
   const isDark = () => (document.documentElement.dataset.theme
     ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
-  const label = () => { toggle.textContent = isDark() ? 'Light' : 'Dark'; };
+  const ICONS = {
+    sun: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+  };
+  // The icon shows the theme you switch to.
+  const label = () => {
+    const next = isDark() ? 'light' : 'dark';
+    toggle.innerHTML = ICONS[next === 'light' ? 'sun' : 'moon'];
+    toggle.setAttribute('aria-label', `Switch to ${next} theme`);
+    toggle.title = `Switch to ${next} theme`;
+  };
   try {
     const saved = localStorage.getItem('ts-theme');
     if (saved) document.documentElement.dataset.theme = saved;

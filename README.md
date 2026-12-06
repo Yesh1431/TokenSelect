@@ -177,6 +177,9 @@ The API container uses `DATABASE_URL=postgresql://postgres:postgres@postgres:543
 python -m pytest -q
 ```
 
+GitHub Actions (`.github/workflows/tests.yml`) runs the same command on every pull request, on Ubuntu and Windows
+with Python 3.11 and 3.13.
+
 ## Layout
 
 ```

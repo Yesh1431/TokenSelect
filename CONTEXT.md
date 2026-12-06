@@ -94,6 +94,14 @@ succeeded in both. Failures are kept as data: upstream 429s (Google's free pool 
 budget before answering. Every model that answered found the needle at 1K, 8K and 32K tokens; the largest prompt
 used up to 9.2% of a window (Liquid LFM, 262K). Spend: $0.
 
+## Improvements (December 2026, third change)
+
+Reviewed what was built and ranked the next steps by impact; each step is its own commit with tests green.
+
+| # | Step | What changed |
+|---|---|---|
+| 1 | CI | `.github/workflows/tests.yml` runs `python -m pytest -q` on every pull request and push to `master`, on Ubuntu and Windows, Python 3.11 and 3.13. Requiring it before merge is a repository setting (Settings → Branches → branch protection), left to the maintainer. |
+
 ## Decision log
 
 - **Generic HTTP connector before more UI.** The spec's endpoint registry was stored but never executed; nothing
@@ -148,9 +156,9 @@ remove a bottleneck. The bottleneck is verification, not throughput.
 Readiness ladder:
 1. **Done now:** `AGENTS.md` (rules + definition of done), `CONTEXT.md` (shared memory), 40 tests covering the
    main loop.
-2. **Next (small):** a GitHub Actions workflow that runs `python -m pytest -q` on every pull request, on Linux and
-   Windows, Python 3.11 and 3.13, and branch protection requiring it. The Windows job directly guards the
-   install problem that caused five PRs.
+2. **Done (December 2026):** `.github/workflows/tests.yml` runs `python -m pytest -q` on every pull request, on
+   Linux and Windows, Python 3.11 and 3.13. The Windows job directly guards the install problem that caused five
+   PRs. Still to do by the maintainer: branch protection requiring the check.
 3. **Then, if wanted:** a PR-review agent that checks changes against `AGENTS.md` (read-only, comments only when
    the maintainer enables it), and a weekly dependency/install check that opens an issue when a fresh install
    fails. Each needs an owner (the maintainer), a readable output, and an off switch.
@@ -158,7 +166,7 @@ Readiness ladder:
 
 ## Known gaps / next steps
 
-- CI test workflow (see readiness ladder step 2).
+- Branch protection requiring the Tests workflow (repository setting).
 - Test-case library (`configs/test_cases.yaml` + loader) and running benchmarks from saved cases.
 - Better quality scoring (rubrics or an LLM judge); today a partial match caps at 0.7.
 - Agent-step token analytics (spec Phase 5), reliability metrics (timeouts, retries), CSV export.

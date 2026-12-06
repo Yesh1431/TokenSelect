@@ -75,6 +75,8 @@ and clarifying questions come before implementation rather than after mistakes.
 ## Authorship
 
 - This repository is owned by its maintainer. Commits are made with the maintainer's own git identity.
+- The code is proprietary (`LICENSE`: all rights reserved, Yeshwanth Chowdhary Mineni). Don't add, change or
+  relicense license terms or headers unless the maintainer asks.
 - Do **not** add AI attribution of any kind: no `Co-Authored-By` trailers, no "Generated with …" lines, no
   session links, in commits, pull requests, code comments or docs.
 - Do **not** comment on commits, pull requests or issues unless the maintainer asks for that specific comment.

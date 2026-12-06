@@ -125,6 +125,10 @@ used up to 9.2% of a window (Liquid LFM, 262K). Spend: $0.
   export keeps only the message.
 - **Fonts and buttons.** The maintainer disliked the previous system-font look; switched to Manrope, Space
   Grotesk and JetBrains Mono with pill buttons. Fonts load from Google Fonts and fall back to system fonts.
+- **Proprietary license (December 2026).** The README said "MIT" but there was no LICENSE file. The maintainer
+  chose a proprietary "All rights reserved" `LICENSE` naming them as sole copyright owner; the README and the
+  API's OpenAPI metadata say "Proprietary". The repository is public, so the code stays visible; the license
+  governs use, not visibility. A key-based tier system was built and dropped (PR #11, closed) on request.
 - **One Pages workflow.** `pages.yml` publishes only `site/`. GitHub's starter `static.yml` (added when Pages
   was switched to GitHub Actions) was removed: it published the whole repository on every push to `master`, which
   would replace the report with a 404 on the next push that didn't touch `site/`.

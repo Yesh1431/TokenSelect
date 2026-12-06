@@ -7,7 +7,7 @@ import pandas as pd
 from ..metrics import model_stats
 
 COMPARISON_COLUMNS = [
-    'avg_quality', 'avg_cost', 'avg_latency_ms', 'avg_input_tokens',
+    'avg_quality', 'accuracy', 'avg_cost', 'avg_latency_ms', 'avg_input_tokens',
     'avg_output_tokens', 'avg_total_tokens', 'avg_context_utilization', 'max_context_utilization',
     'success_rate', 'request_count',
 ]

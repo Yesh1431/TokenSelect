@@ -128,6 +128,9 @@ python -m http.server 8080 --directory site      # view the static report locall
    have `source='manual'` and no class. `context_utilization` is `input_tokens / context_window` and stays empty
    when the window is unknown or the request failed.
 
+10. Recommendations never reward failures: picks use `accuracy` (failed attempts count as wrong) and success
+   rate, "fastest" needs ≥ 50% answered, and there is no "lowest cost" pick when all costs are equal.
+
 ## Definition of done
 
 - A test that would fail without the change exists and passes; full `python -m pytest -q` is green.

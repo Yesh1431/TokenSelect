@@ -7,7 +7,8 @@ Benchmark any LLM endpoint on your own prompts, then compare models on quality, 
 - **Benchmark runner**: every prompt × every model, run concurrently. Every pair is stored, failures included.
 - **Metrics**: tokens (estimated when an endpoint doesn't report usage), cost from your pricing, latency, and
   quality scored against `expected_output`.
-- **Recommendations**: best quality, lowest cost, fastest, and a weighted balance.
+- **Recommendations**: best quality, lowest cost, fastest, and a weighted balance. Failed requests count
+  against a model (accuracy is measured over every attempt, and success rate is part of the balance).
 - **Report website**: a static site (`site/`) you can open locally or publish with GitHub Pages.
 
 ## Quick start

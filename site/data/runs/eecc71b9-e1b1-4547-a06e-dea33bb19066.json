@@ -647,6 +647,7 @@
     {
       "model_id": "google/gemma-4-31b-it:free",
       "avg_quality": 1.0,
+      "accuracy": 0.25,
       "avg_cost": 0.0,
       "avg_latency_ms": 658.5898105000183,
       "avg_input_tokens": 20.5,
@@ -660,6 +661,7 @@
     {
       "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
       "avg_quality": 1.0,
+      "accuracy": 1.0,
       "avg_cost": 0.0,
       "avg_latency_ms": 2665.117059124995,
       "avg_input_tokens": 3798.125,
@@ -673,6 +675,7 @@
     {
       "model_id": "nvidia/nemotron-3.5-lightning:free",
       "avg_quality": 1.0,
+      "accuracy": 1.0,
       "avg_cost": 0.0,
       "avg_latency_ms": 2733.179633749998,
       "avg_input_tokens": 3798.125,
@@ -686,6 +689,7 @@
     {
       "model_id": "liquid/lfm-3-1.7b:free",
       "avg_quality": 0.8333333333333334,
+      "accuracy": 0.625,
       "avg_cost": 0.0,
       "avg_latency_ms": 1668.1275364999808,
       "avg_input_tokens": 5060.166666666667,
@@ -701,6 +705,7 @@
     "task_type": "general",
     "weights": {
       "quality": 1.0,
+      "reliability": 0.5,
       "cost": 0.5,
       "latency": 0.3,
       "tokens": 0.2
@@ -708,29 +713,28 @@
     "quality_available": true,
     "recommendations": {
       "best_quality": {
-        "model_id": "google/gemma-4-31b-it:free",
+        "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
         "score": 1.0,
-        "reason": "Highest quality score (1.0000)"
-      },
-      "best_cost": {
-        "model_id": "google/gemma-4-31b-it:free",
-        "score": 0.0,
-        "reason": "Lowest average cost ($0.000000)"
+        "reason": "Highest accuracy (100% of scored prompts, 100% of requests answered)"
       },
       "best_speed": {
-        "model_id": "google/gemma-4-31b-it:free",
-        "score": 658.5898105000183,
-        "reason": "Fastest average latency (658.59ms)"
+        "model_id": "liquid/lfm-3-1.7b:free",
+        "score": 1668.1275364999808,
+        "reason": "Fastest average latency (1668 ms, 75% of requests answered)"
       },
       "best_balanced": {
-        "model_id": "google/gemma-4-31b-it:free",
-        "score": 0.9269,
-        "reason": "Best overall balance (score: 0.9269)"
+        "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "score": 1.0626,
+        "reason": "Best overall balance (score: 1.0626)"
       }
     },
+    "notes": [
+      "All models cost the same"
+    ],
     "all_models": {
       "google/gemma-4-31b-it:free": {
         "avg_quality": 1.0,
+        "accuracy": 0.25,
         "avg_cost": 0.0,
         "avg_latency_ms": 658.5898105000183,
         "avg_input_tokens": 20.5,
@@ -740,10 +744,11 @@
         "max_context_utilization": 9.918212890625e-05,
         "request_count": 2,
         "success_rate": 0.25,
-        "overall_score": 0.9269
+        "overall_score": 0.3019
       },
       "nvidia/nemotron-3-ultra-550b-a55b:free": {
         "avg_quality": 1.0,
+        "accuracy": 1.0,
         "avg_cost": 0.0,
         "avg_latency_ms": 2665.117059124995,
         "avg_input_tokens": 3798.125,
@@ -753,10 +758,11 @@
         "max_context_utilization": 0.023478,
         "request_count": 8,
         "success_rate": 1.0,
-        "overall_score": 0.5626
+        "overall_score": 1.0626
       },
       "nvidia/nemotron-3.5-lightning:free": {
         "avg_quality": 1.0,
+        "accuracy": 1.0,
         "avg_cost": 0.0,
         "avg_latency_ms": 2733.179633749998,
         "avg_input_tokens": 3798.125,
@@ -766,10 +772,11 @@
         "max_context_utilization": 0.023478,
         "request_count": 8,
         "success_rate": 1.0,
-        "overall_score": 0.5489
+        "overall_score": 1.0489
       },
       "liquid/lfm-3-1.7b:free": {
         "avg_quality": 0.8333333333333334,
+        "accuracy": 0.625,
         "avg_cost": 0.0,
         "avg_latency_ms": 1668.1275364999808,
         "avg_input_tokens": 5060.166666666667,
@@ -779,7 +786,7 @@
         "max_context_utilization": 0.0921173095703125,
         "request_count": 6,
         "success_rate": 0.75,
-        "overall_score": 0.4502
+        "overall_score": 0.6169
       }
     }
   }

@@ -94,3 +94,15 @@ class TestQualityMetrics:
         """Test quality score with empty response."""
         score = calculate_quality_score(response_text="")
         assert score == 0.0
+
+
+class TestQualityNormalization:
+    @pytest.mark.parametrize('response', ['Saturn.', ' saturn ', '**Saturn**', '"Saturn"', 'Saturn!'])
+    def test_exact_match_ignores_case_quotes_and_trailing_punctuation(self, response):
+        assert calculate_quality_score(response, 'Saturn') == 1.0
+
+    def test_sign_still_matters(self):
+        assert calculate_quality_score('-5', '5') < 1.0
+
+    def test_partial_match_unchanged(self):
+        assert calculate_quality_score('The answer is Saturn.', 'Saturn') == 0.7

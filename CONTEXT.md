@@ -105,6 +105,7 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
 | 3 | Rate limits | Pacing: suites set `requests_per_minute` (free: 16, under OpenRouter's 20/min free limit); `BenchmarkRunner(requests_per_minute=…)` spaces call starts. Retry: `BenchmarkRunner.prepare_retry(run_id)` re-runs only the failed pairs and `repository.replace_request` overwrites their rows in place, so a run still has exactly one row per prompt × model; the run status is recomputed over all rows. Exposed as `python -m src.suite free --retry RUN_ID`, `POST /benchmark/{run_id}/retry-failed?suite=free` (background) and a "Retry N failed" button on run pages in live mode. |
 | 4 | Interrupted runs | Background runs live in the API process, so a restart used to leave a run `running` forever and the site polled it forever. At startup the API now calls `repository.mark_interrupted_runs()` (`running` → `interrupted`); the site shows "Interrupted" and stops polling. Failed rows of an interrupted run can be retried; pairs that never started have no row and can't be rebuilt (prompts aren't linked to runs), so start a new run for those. |
 | 5 | Existing databases | `Database.create_tables()` now adds columns that exist in the models but not in the database (nullable ones only, via `ALTER TABLE … ADD COLUMN`), so a `tokenselect.db` from before the live change keeps working with its data. A missing *required* column raises a clear error instead. Verified on a database built with the schema at `0b4732c`. |
+| 6 | Quality matching | An exact match now ignores case, surrounding quotes/backticks/markdown emphasis and trailing punctuation, so `"Saturn."` or `**Saturn**` scores 1.0 instead of the 0.7 partial-match score. Signs and inner text still count (`-5` ≠ `5`). Scores are computed when a run executes, so existing rows keep their scores; the published runs had no affected answers. |
 
 ## Decision log
 
@@ -181,7 +182,7 @@ Readiness ladder:
 
 - Branch protection requiring the Tests workflow (repository setting).
 - Test-case library (`configs/test_cases.yaml` + loader) and running benchmarks from saved cases.
-- Better quality scoring (rubrics or an LLM judge); today a partial match caps at 0.7.
+- Better quality scoring (rubrics or an LLM judge); a correct answer inside a longer sentence still caps at 0.7.
 - Agent-step token analytics (spec Phase 5), reliability metrics (timeouts, retries), CSV export.
 - `configs/*.yaml` are still not loaded by anything; either wire them in or delete them.
 - `pyproject.toml` + rename `src` → `tokenselect`; Alembic migrations for the first non-additive schema change

@@ -31,7 +31,7 @@ def calculate_quality_score(
 
     # Expected output comparison
     if expected_output:
-        if response_text.strip().lower() == expected_output.strip().lower():
+        if _normalize(response_text) == _normalize(expected_output):
             scores.append(1.0)
         elif expected_output.lower() in response_text.lower():
             scores.append(0.7)
@@ -54,6 +54,12 @@ def calculate_quality_score(
         scores.append(length_score * 0.5)  # Weight heuristics lower
 
     return round(sum(scores) / len(scores), 4) if scores else 0.0
+
+
+def _normalize(text: str) -> str:
+    """Lowercase; drop surrounding whitespace, quotes and markdown emphasis, and trailing punctuation."""
+    text = text.strip().strip('"\'`*_').strip()
+    return text.rstrip('.!?,;:').strip().lower()
 
 
 def _text_similarity(text1: str, text2: str) -> float:

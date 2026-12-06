@@ -137,8 +137,13 @@ latency, tokens, how much of each model's context window the largest prompt used
 prompts grow, and context window sizes of free vs frontier models. Frontier models are **not benchmarked**: only
 their published context window and price are shown.
 
-Free models are rate-limited (about 20 requests a minute, and daily caps); rate-limited requests are recorded as
-errors rather than hidden. Edit `configs/suites/free.json` to change models or cases.
+Free models are rate-limited (about 20 requests a minute, and daily caps). The suite paces itself to 16 requests
+a minute; requests that are still rate-limited are recorded as errors rather than hidden. Re-run just those with
+the **Retry failed** button on the run page, or:
+
+```bash
+python -m src.suite free --retry RUN_ID
+``` Edit `configs/suites/free.json` to change models or cases.
 
 ## Report website
 

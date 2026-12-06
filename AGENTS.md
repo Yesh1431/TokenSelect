@@ -90,6 +90,7 @@ python -m pytest -q                              # must pass before any commit
 python -m uvicorn src.api.app:app --reload       # API + live dashboard on :8000 (site at /, docs at /docs)
 python -m src.catalog --suite free               # sync suite models from OpenRouter's public catalog
 python -m src.suite free                         # run a suite (needs OPENROUTER_API_KEY; free models only)
+python -m src.suite free --retry RUN_ID          # re-run only the failed requests of a run
 python -m src.export --out site/data             # refresh the static report data
 python -m http.server 8080 --directory site      # view the static report locally
 ```
@@ -100,7 +101,7 @@ python -m http.server 8080 --directory site      # view the static report locall
 |---|---|
 | Calling a model | `src/connectors/` — `GenericHTTPConnector` for any endpoint; `ConnectorFactory.for_model(config)` picks the connector |
 | JSON path lookup / token estimate | `src/connectors/response_mapper.py`, `src/connectors/token_estimator.py` |
-| Running prompts × models | `src/benchmarks/runner.py` — `prepare()` registers the run, `execute()` calls models and saves each row as it finishes |
+| Running prompts × models | `src/benchmarks/runner.py` — `prepare()` registers the run, `prepare_retry()` selects its failed pairs, `execute()` calls models (paced by `requests_per_minute`) and saves each row as it finishes |
 | Suites (prompt sets + model lists) | `configs/suites/<name>.json`; loaded and turned into prompts by `src/benchmarks/cases.py` (QA cases, needle-in-a-haystack cases) |
 | Running a suite (CLI and API) | `src/suite.py` — `prepare_suite()` is shared by `python -m src.suite` and `POST /suites/{name}/start` |
 | Model metadata from OpenRouter | `src/catalog.py` — free models get a working endpoint config; frontier models are stored inactive (`active_flag=False`, specs only) |
@@ -115,6 +116,7 @@ python -m http.server 8080 --directory site      # view the static report locall
 
 1. Raw API keys are never stored or exported. Models carry `auth_env_var`, the *name* of an env var.
 2. Every prompt × model pair produces exactly one `ModelRequest` row, including failures (`status='error'`).
+   Retrying a failed pair overwrites its row (`repository.replace_request`); it never adds a second one.
 3. Connectors return `ModelResponse.error(...)` for provider/HTTP/config failures; they do not raise.
 4. `quality_score` is only set when the prompt has an `expected_output`. Never invent a quality signal.
 5. Estimated token counts are flagged with `tokens_estimated=True`.

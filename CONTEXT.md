@@ -102,6 +102,7 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
 |---|---|---|
 | 1 | CI | `.github/workflows/tests.yml` runs `python -m pytest -q` on every pull request and push to `master`, on Ubuntu and Windows, Python 3.11 and 3.13. Requiring it before merge is a repository setting (Settings → Branches → branch protection), left to the maintainer. |
 | 2 | Fair recommendations | The published run named Gemma best quality, cost *and* balanced while only 25% of its requests succeeded: quality was averaged over successful answers only, success rate was ignored, and an all-$0 cost tie was "won" arbitrarily. Now `model_stats` adds `accuracy` (failed attempts at scored prompts count as wrong; prompts nobody could score don't count), the balanced score uses accuracy plus a `reliability` term (0.5 × success rate), "fastest" only considers models that answered ≥ 50%, and there is no "lowest cost" pick when every model costs the same (`notes`). The site shows accuracy, "answered %" on each pick, and the note. `site/data` re-exported from the same two runs (no new calls): best quality and balanced are now Nemotron 3 Ultra (100% answered, 100% accurate). |
+| 3 | Rate limits | Pacing: suites set `requests_per_minute` (free: 16, under OpenRouter's 20/min free limit); `BenchmarkRunner(requests_per_minute=…)` spaces call starts. Retry: `BenchmarkRunner.prepare_retry(run_id)` re-runs only the failed pairs and `repository.replace_request` overwrites their rows in place, so a run still has exactly one row per prompt × model; the run status is recomputed over all rows. Exposed as `python -m src.suite free --retry RUN_ID`, `POST /benchmark/{run_id}/retry-failed?suite=free` (background) and a "Retry N failed" button on run pages in live mode. |
 
 ## Decision log
 
@@ -134,6 +135,9 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
   export keeps only the message.
 - **Fonts and buttons.** The maintainer disliked the previous system-font look; switched to Manrope, Space
   Grotesk and JetBrains Mono with pill buttons. Fonts load from Google Fonts and fall back to system fonts.
+- **Retry overwrites, it doesn't append.** Keeping one row per pair keeps every metric and chart honest about
+  what a run measured; the replaced error is gone, which is acceptable because the run is about the models, not
+  the outage. Upstream 429s (a provider's shared free pool) can't be avoided by pacing, only retried later.
 - **Failed requests count against a model.** A model that times out or is rate-limited on most prompts is not
   a good pick for those prompts, so recommendations use accuracy over attempts and success rate, while the
   tables still show quality among answered requests (`avg_quality`) for diagnosis.
@@ -179,6 +183,5 @@ Readiness ladder:
   files need recreating after this change: new columns are not migrated).
 - `POST /benchmark/run` still waits for all calls; suites already run in the background
   (`POST /suites/{name}/start`). Background runs live in the API process: restarting it leaves the run `running`.
-- Re-run only failed pairs of a run (useful for rate-limited free models).
 - Needle chart: when every model scores 100% the lines overlap; a table or small multiples would read better.
 - Larger needle sizes (128K+) once rate limits allow.

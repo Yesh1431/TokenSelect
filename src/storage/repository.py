@@ -129,6 +129,15 @@ def add_requests(session: Session, rows: Iterable[Dict[str, Any]]) -> None:
     session.commit()
 
 
+def replace_request(session: Session, request_id: str, row: Dict[str, Any]) -> None:
+    """Overwrite an existing result row (used when retrying a failed pair)."""
+    req = session.get(ModelRequest, request_id)
+    for key, value in row.items():
+        if key in REQUEST_FIELDS and key not in ('request_id', 'created_at'):
+            setattr(req, key, value)
+    session.commit()
+
+
 def finish_run(session: Session, run_id: str, status: str) -> None:
     run = session.get(BenchmarkRun, run_id)
     if run is not None:

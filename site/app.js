@@ -264,6 +264,10 @@
         say(`Synced ${res.free.length} free and ${res.frontier.length} frontier models`
           + (res.missing.length ? `; not in catalog: ${res.missing.join(', ')}` : '.'));
         cache.clear();
+      } else if (button.dataset.action === 'retry') {
+        say('Retrying failed requests…');
+        await post(`benchmark/${encodeURIComponent(button.dataset.run)}/retry-failed`);
+        await route({ refresh: true });
       } else {
         say('Starting…');
         const res = await post('suites/free/start');
@@ -361,6 +365,10 @@
       ${running ? `<div class="surface tile"><div class="label">In progress</div>
         <div class="progress"><span style="width:${pct(results.length / (total || 1))}"></span></div>
         <div class="sub">${num(results.length)} of ${num(total)} requests done · updates every ${POLL_MS / 1000}s</div></div>` : ''}
+      ${live && !running && ok.length < results.length ? `<div class="actions">
+        <button class="btn btn-primary" type="button" data-action="retry" data-run="${esc(run.run_id)}">Retry ${num(results.length - ok.length)} failed</button>
+        <span class="note">Re-runs only the failed requests, paced for free-tier rate limits.</span>
+      </div><div class="toast" id="toast" role="status"></div>` : ''}
       <div class="tiles">
         ${tile('Succeeded', `${num(ok.length)} / ${num(total)}`, `${pct(results.length ? ok.length / results.length : null)} of finished requests`)}
         ${tile('Total tokens', num(totalTokens), estimated ? 'some counts estimated' : '')}

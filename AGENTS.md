@@ -110,7 +110,24 @@ python -m http.server 8080 --directory site      # view the static report locall
 | All database reads/writes | `src/storage/repository.py` |
 | HTTP API | `src/api/routes_*.py`, schemas in `src/api/schemas.py`; `routes_live.py` = background suite runs, catalog sync, live `/data/*.json` |
 | Report website | `src/export.py` builds the report documents (`build_index`, `export_run`, `export_models`); `site/` is static HTML/JS, no build step. The same `site/` runs in two modes: static (Pages, reads committed `site/data`) and live (served by the API at `/`, reads `/data/*.json` built from the database, polls while a run is running) |
-| Site look | `site/style.css` tokens on `:root` with light/dark; fonts Manrope (text), Space Grotesk (headings), JetBrains Mono (code/ids) from Google Fonts; buttons are `.btn` + `.btn-primary` / `.btn-ghost` (`.btn-sm`). Chart colors use the `--series-1..4` tokens only |
+| Site look | `site/style.css` tokens on `:root` with light/dark; fonts Manrope (text), Space Grotesk (headings), JetBrains Mono (code/ids) from Google Fonts; buttons are `.btn` + `.btn-primary` / `.btn-ghost` (`.btn-sm`). Chart colors use the `--series-1..4` tokens only. Current look; the target rules are in "Site look: design rules" below |
+
+### Site look: design rules
+
+These rules apply to new site work, written for plain CSS in `site/style.css` with no build step. The site
+doesn't follow them yet (it still uses Manrope, Space Grotesk and pill buttons). Restyling it waits for the
+maintainer's go-ahead.
+
+- **Typography.** Don't use Inter, Roboto or default system fonts as the design font. Load Plus Jakarta Sans
+  (400, 500, 600, 700) for UI text and JetBrains Mono for numbers and code, both from Google Fonts, through
+  `:root` tokens (`--font`, `--mono`). A system font may appear only as the last fallback in the stack. Headings
+  get tight letter-spacing (`letter-spacing: -0.02em`), the plain-CSS version of `tracking-tight`.
+- **Buttons.** Hand-written `.btn` classes, not shadcn/ui or Radix (no build step). Border radius 6px, font weight
+  500, font size 14px (`0.875rem`). Every button has its own `:hover`, `:active`, `:disabled` and
+  `:focus-visible` style. Focus is a 2px ring, e.g. `box-shadow: 0 0 0 2px var(--ring)`, with `--ring` defined
+  for light and dark.
+- **Hierarchy.** One primary action per view (`.btn-primary`, dark or accent fill). Secondary actions are subtle
+  ghost buttons or 1px-bordered buttons (`.btn-ghost`).
 
 ## Invariants (tests enforce most of these)
 

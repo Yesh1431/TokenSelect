@@ -164,6 +164,10 @@ detail view.
 - **Failed requests count against a model.** A model that times out or is rate-limited on most prompts is not
   a good pick for those prompts, so recommendations use accuracy over attempts and success rate, while the
   tables still show quality among answered requests (`avg_quality`) for diagnosis.
+- **Design rules recorded before the restyle.** The maintainer set typography (Plus Jakarta Sans, JetBrains
+  Mono), button (6px radius, weight 500, 14px, distinct hover/active/disabled/focus states) and hierarchy (one
+  primary action per view) rules. `AGENTS.md` holds a plain-CSS version; the site is restyled only on the
+  maintainer's go-ahead.
 - **One Pages workflow.** `pages.yml` publishes only `site/`. GitHub's starter `static.yml` (added when Pages
   was switched to GitHub Actions) was removed: it published the whole repository on every push to `master`, which
   would replace the report with a 404 on the next push that didn't touch `site/`.

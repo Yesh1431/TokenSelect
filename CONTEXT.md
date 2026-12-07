@@ -164,6 +164,10 @@ detail view.
 - **Failed requests count against a model.** A model that times out or is rate-limited on most prompts is not
   a good pick for those prompts, so recommendations use accuracy over attempts and success rate, while the
   tables still show quality among answered requests (`avg_quality`) for diagnosis.
+- **MIT license (December 2026).** The README said "MIT" but there was no LICENSE file. A proprietary "All rights
+  reserved" `LICENSE` was drafted first; the maintainer chose the standard MIT license instead, naming them as
+  copyright holder. The README and the API's OpenAPI metadata say "MIT". A key-based tier system was built and
+  dropped (PR #11, closed) on request.
 - **Design rules recorded before the restyle.** The maintainer set typography (Plus Jakarta Sans, JetBrains
   Mono), button (6px radius, weight 500, 14px, distinct hover/active/disabled/focus states) and hierarchy (one
   primary action per view) rules. `AGENTS.md` holds a plain-CSS version; the site is restyled only on the

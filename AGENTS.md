@@ -135,7 +135,10 @@ python -m http.server 8080 --directory site      # view the static report locall
    when the window is unknown or the request failed.
 
 10. Recommendations never reward failures: picks use `accuracy` (failed attempts count as wrong) and success
-   rate, "fastest" needs ≥ 50% answered, and there is no "lowest cost" pick when all costs are equal.
+   rate, "fastest" needs ≥ 50% answered (no "fastest" pick at all when no model reaches that), and there is no
+   "lowest cost" pick when all costs are equal.
+11. A run is retried only when it isn't `running`, and a retry never marks a run `completed` while planned pairs
+   still have no row (`total_requests`): such a run stays `interrupted`.
 
 ## Definition of done
 

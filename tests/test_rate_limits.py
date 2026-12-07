@@ -69,3 +69,26 @@ def test_retry_without_failures_is_refused(session):
         runner.prepare_retry(run_id)
     with pytest.raises(BenchmarkError):
         runner.prepare_retry('missing')
+
+
+def test_retry_of_a_running_run_is_refused(session):
+    runner = BenchmarkRunner(session, connector_builder=flaky_builder(fail_first=2), max_concurrency=1)
+    run_id = asyncio.run(runner.run_benchmark('busy', PROMPTS, [MODEL]))
+    runner.prepare_retry(run_id)  # first retry marks the run running
+    with pytest.raises(BenchmarkError, match='already running'):
+        runner.prepare_retry(run_id)
+
+
+def test_retry_of_interrupted_run_with_missing_pairs_stays_interrupted(session):
+    runner = BenchmarkRunner(session, connector_builder=flaky_builder(fail_first=0))
+    prepared = runner.prepare('cut short', PROMPTS, [MODEL])  # 4 planned pairs
+    prompt_id, task_type, p, cfg, _ = prepared.pairs[0]
+    repository.add_requests(session, [{'run_id': prepared.run_id, 'prompt_id': prompt_id, 'model_id': cfg['model_id'],
+                                       'task_type': task_type, 'status': 'error', 'error_message': 'boom'}])
+    repository.mark_interrupted_runs(session)  # the other 3 pairs never started
+
+    asyncio.run(runner.execute(runner.prepare_retry(prepared.run_id)))
+
+    rows = repository.get_run_requests(session, prepared.run_id)
+    assert [r['status'] for r in rows] == ['success']
+    assert repository.get_run(session, prepared.run_id).status == 'interrupted'

@@ -7,7 +7,8 @@ Benchmark any LLM endpoint on your own prompts, then compare models on quality, 
 - **Benchmark runner**: every prompt × every model, run concurrently. Every pair is stored, failures included.
 - **Metrics**: tokens (estimated when an endpoint doesn't report usage), cost from your pricing, latency, and
   quality scored against `expected_output`.
-- **Recommendations**: best quality, lowest cost, fastest, and a weighted balance.
+- **Recommendations**: best quality, lowest cost, fastest, and a weighted balance. Failed requests count
+  against a model (accuracy is measured over every attempt, and success rate is part of the balance).
 - **Report website**: a static site (`site/`) you can open locally or publish with GitHub Pages.
 
 ## Quick start
@@ -136,8 +137,13 @@ latency, tokens, how much of each model's context window the largest prompt used
 prompts grow, and context window sizes of free vs frontier models. Frontier models are **not benchmarked**: only
 their published context window and price are shown.
 
-Free models are rate-limited (about 20 requests a minute, and daily caps); rate-limited requests are recorded as
-errors rather than hidden. Edit `configs/suites/free.json` to change models or cases.
+Free models are rate-limited (about 20 requests a minute, and daily caps). The suite paces itself to 16 requests
+a minute; requests that are still rate-limited are recorded as errors rather than hidden. Re-run just those with
+the **Retry failed** button on the run page, or:
+
+```bash
+python -m src.suite free --retry RUN_ID
+``` Edit `configs/suites/free.json` to change models or cases.
 
 ## Report website
 
@@ -176,6 +182,9 @@ The API container uses `DATABASE_URL=postgresql://postgres:postgres@postgres:543
 ```bash
 python -m pytest -q
 ```
+
+GitHub Actions (`.github/workflows/tests.yml`) runs the same command on every pull request, on Ubuntu and Windows
+with Python 3.11 and 3.13.
 
 ## Layout
 

@@ -90,6 +90,7 @@ python -m pytest -q                              # must pass before any commit
 python -m uvicorn src.api.app:app --reload       # API + live dashboard on :8000 (site at /, docs at /docs)
 python -m src.catalog --suite free               # sync suite models from OpenRouter's public catalog
 python -m src.suite free                         # run a suite (needs OPENROUTER_API_KEY; free models only)
+python -m src.suite free --retry RUN_ID          # re-run only the failed requests of a run
 python -m src.export --out site/data             # refresh the static report data
 python -m http.server 8080 --directory site      # view the static report locally
 ```
@@ -100,7 +101,7 @@ python -m http.server 8080 --directory site      # view the static report locall
 |---|---|
 | Calling a model | `src/connectors/` — `GenericHTTPConnector` for any endpoint; `ConnectorFactory.for_model(config)` picks the connector |
 | JSON path lookup / token estimate | `src/connectors/response_mapper.py`, `src/connectors/token_estimator.py` |
-| Running prompts × models | `src/benchmarks/runner.py` — `prepare()` registers the run, `execute()` calls models and saves each row as it finishes |
+| Running prompts × models | `src/benchmarks/runner.py` — `prepare()` registers the run, `prepare_retry()` selects its failed pairs, `execute()` calls models (paced by `requests_per_minute`) and saves each row as it finishes |
 | Suites (prompt sets + model lists) | `configs/suites/<name>.json`; loaded and turned into prompts by `src/benchmarks/cases.py` (QA cases, needle-in-a-haystack cases) |
 | Running a suite (CLI and API) | `src/suite.py` — `prepare_suite()` is shared by `python -m src.suite` and `POST /suites/{name}/start` |
 | Model metadata from OpenRouter | `src/catalog.py` — free models get a working endpoint config; frontier models are stored inactive (`active_flag=False`, specs only) |
@@ -115,6 +116,7 @@ python -m http.server 8080 --directory site      # view the static report locall
 
 1. Raw API keys are never stored or exported. Models carry `auth_env_var`, the *name* of an env var.
 2. Every prompt × model pair produces exactly one `ModelRequest` row, including failures (`status='error'`).
+   Retrying a failed pair overwrites its row (`repository.replace_request`); it never adds a second one.
 3. Connectors return `ModelResponse.error(...)` for provider/HTTP/config failures; they do not raise.
 4. `quality_score` is only set when the prompt has an `expected_output`. Never invent a quality signal.
 5. Estimated token counts are flagged with `tokens_estimated=True`.
@@ -122,11 +124,16 @@ python -m http.server 8080 --directory site      # view the static report locall
    (reduced by `export.public_error`, since they can contain account ids) unless explicitly asked
    (`--include-responses`), because the site can be public. The live `/data` endpoints use the same export code.
 7. The database is chosen only by `DATABASE_URL` (default SQLite `./tokenselect.db`).
+   New columns must be nullable (or the change needs a real migration): `Database.create_tables()` adds
+   missing nullable columns to existing databases and refuses missing required ones.
 8. Frontier models are never benchmarked without the maintainer's explicit decision to spend money: they are
    synced with `active_flag=False` and shown as "not benchmarked". The OpenRouter key has a $0 limit.
 9. Catalog-synced models carry `model_class` (`free` / `frontier`) and `source='openrouter'`; manual entries
    have `source='manual'` and no class. `context_utilization` is `input_tokens / context_window` and stays empty
    when the window is unknown or the request failed.
+
+10. Recommendations never reward failures: picks use `accuracy` (failed attempts count as wrong) and success
+   rate, "fastest" needs ≥ 50% answered, and there is no "lowest cost" pick when all costs are equal.
 
 ## Definition of done
 

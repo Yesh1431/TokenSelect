@@ -65,6 +65,6 @@ def test_unknown_run_is_404(client):
     assert client.post('/recommend', json={'run_id': 'nope'}).status_code == 404
 
 
-def test_api_metadata_declares_proprietary_license(client):
+def test_api_metadata_declares_mit_license(client):
     info = client.get('/openapi.json').json()['info']
-    assert info['license']['name'] == 'Proprietary'
+    assert info['license']['name'] == 'MIT'

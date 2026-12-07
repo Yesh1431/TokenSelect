@@ -9,7 +9,7 @@ import os
 from contextlib import contextmanager
 from typing import Iterator, Optional
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -67,7 +67,30 @@ class Database:
         if self.engine is None:
             self.connect()
         Base.metadata.create_all(bind=self.engine)
+        self._add_missing_columns()
         return self
+
+    def _add_missing_columns(self) -> None:
+        """Add columns that were added to the models after this database was created.
+
+        Only additive, nullable columns are handled (every schema change so far). Anything else
+        needs a real migration, so it is reported instead of guessed.
+        """
+        inspector = inspect(self.engine)
+        quote = self.engine.dialect.identifier_preparer.quote
+        with self.engine.begin() as conn:
+            for table in Base.metadata.sorted_tables:
+                existing = {c['name'] for c in inspector.get_columns(table.name)}
+                for column in table.columns:
+                    if column.name in existing:
+                        continue
+                    if not column.nullable:
+                        raise RuntimeError(
+                            f'Database is missing required column {table.name}.{column.name}; '
+                            'recreate it or migrate it by hand'
+                        )
+                    column_type = column.type.compile(dialect=self.engine.dialect)
+                    conn.execute(text(f'ALTER TABLE {quote(table.name)} ADD COLUMN {quote(column.name)} {column_type}'))
 
     def get_session(self) -> Session:
         if self.SessionLocal is None:

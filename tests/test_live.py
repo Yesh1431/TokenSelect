@@ -10,7 +10,8 @@ from src import catalog
 from src.api.app import app
 from src.benchmarks.cases import build_prompts, list_suites, load_suite, needle_case
 from src.connectors import ConnectorFactory, GenericHTTPConnector
-from src.storage import repository
+from src.storage import Database, init_db, repository
+from src.storage import db as global_db
 from src.suite import prepare_suite
 
 from .conftest import make_transport, openai_body
@@ -116,3 +117,39 @@ def test_site_is_served_at_root(live_client):
     page = live_client.get('/')
     assert page.status_code == 200 and '<html' in page.text.lower()
     assert live_client.get('/health').json()['status'] == 'healthy'
+
+
+def test_retry_failed_endpoint_reruns_only_errors(live_client, monkeypatch):
+    def failing(config):
+        transport = make_transport(lambda p, r: httpx.Response(500, json={'error': {'message': 'down'}}))
+        return GenericHTTPConnector({**config, 'retry_count': 0}, client=httpx.AsyncClient(transport=transport))
+    live_client.post('/catalog/sync?suite=test')
+    monkeypatch.setattr(ConnectorFactory, 'for_model', staticmethod(failing))
+    run_id = live_client.post('/suites/test/start').json()['run_id']
+    run = live_client.get(f'/data/runs/{run_id}.json').json()
+    assert run['run']['status'] == 'failed' and len(run['results']) == 2
+
+    fake_connectors(monkeypatch)
+    retried = live_client.post(f'/benchmark/{run_id}/retry-failed?suite=test')
+    assert retried.status_code == 202 and retried.json()['requests'] == 2
+    run = live_client.get(f'/data/runs/{run_id}.json').json()
+    assert run['run']['status'] == 'completed'
+    assert [r['status'] for r in run['results']] == ['success', 'success']
+    assert live_client.post(f'/benchmark/{run_id}/retry-failed?suite=test').status_code == 400  # nothing left
+
+
+def test_runs_left_running_are_marked_interrupted_at_startup(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'stale.db'}"
+    earlier = Database(url).connect().create_tables()  # a previous API process
+    with earlier.session_scope() as session:
+        stale = repository.create_run(session, 'stale', 'general', total_requests=4).run_id
+    earlier.close()
+
+    monkeypatch.setattr('src.api.app.init_db', lambda: init_db(url))
+    with TestClient(app):  # startup
+        pass
+    global_db.close()
+    later = Database(url).connect()
+    with later.session_scope() as session:
+        assert repository.get_run(session, stale).status == 'interrupted'
+    later.close()

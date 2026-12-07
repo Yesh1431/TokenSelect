@@ -647,6 +647,7 @@
     {
       "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
       "avg_quality": 1.0,
+      "accuracy": 1.0,
       "avg_cost": 0.0,
       "avg_latency_ms": 2343.1936618749914,
       "avg_input_tokens": 3798.125,
@@ -660,6 +661,7 @@
     {
       "model_id": "nvidia/nemotron-3.5-lightning:free",
       "avg_quality": 1.0,
+      "accuracy": 0.75,
       "avg_cost": 0.0,
       "avg_latency_ms": 2013.2710088333286,
       "avg_input_tokens": 4926.333333333333,
@@ -673,6 +675,7 @@
     {
       "model_id": "liquid/lfm-3-1.7b:free",
       "avg_quality": 1.0,
+      "accuracy": 0.875,
       "avg_cost": 0.0,
       "avg_latency_ms": 4520.250033571431,
       "avg_input_tokens": 4450.857142857143,
@@ -686,6 +689,7 @@
     {
       "model_id": "google/gemma-4-31b-it:free",
       "avg_quality": 1.0,
+      "accuracy": 0.375,
       "avg_cost": 0.0,
       "avg_latency_ms": 720.4328436666856,
       "avg_input_tokens": 21.333333333333332,
@@ -701,6 +705,7 @@
     "task_type": "general",
     "weights": {
       "quality": 1.0,
+      "reliability": 0.5,
       "cost": 0.5,
       "latency": 0.3,
       "tokens": 0.2
@@ -710,27 +715,26 @@
       "best_quality": {
         "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
         "score": 1.0,
-        "reason": "Highest quality score (1.0000)"
-      },
-      "best_cost": {
-        "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "score": 0.0,
-        "reason": "Lowest average cost ($0.000000)"
+        "reason": "Highest accuracy (100% of scored prompts, 100% of requests answered)"
       },
       "best_speed": {
-        "model_id": "google/gemma-4-31b-it:free",
-        "score": 720.4328436666856,
-        "reason": "Fastest average latency (720.43ms)"
+        "model_id": "nvidia/nemotron-3.5-lightning:free",
+        "score": 2013.2710088333286,
+        "reason": "Fastest average latency (2013 ms, 75% of requests answered)"
       },
       "best_balanced": {
-        "model_id": "google/gemma-4-31b-it:free",
-        "score": 0.9513,
-        "reason": "Best overall balance (score: 0.9513)"
+        "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "score": 1.1924,
+        "reason": "Best overall balance (score: 1.1924)"
       }
     },
+    "notes": [
+      "All models cost the same"
+    ],
     "all_models": {
       "nvidia/nemotron-3-ultra-550b-a55b:free": {
         "avg_quality": 1.0,
+        "accuracy": 1.0,
         "avg_cost": 0.0,
         "avg_latency_ms": 2343.1936618749914,
         "avg_input_tokens": 3798.125,
@@ -740,10 +744,11 @@
         "max_context_utilization": 0.023478,
         "request_count": 8,
         "success_rate": 1.0,
-        "overall_score": 0.6924
+        "overall_score": 1.1924
       },
       "nvidia/nemotron-3.5-lightning:free": {
         "avg_quality": 1.0,
+        "accuracy": 0.75,
         "avg_cost": 0.0,
         "avg_latency_ms": 2013.2710088333286,
         "avg_input_tokens": 4926.333333333333,
@@ -753,10 +758,11 @@
         "max_context_utilization": 0.023478,
         "request_count": 6,
         "success_rate": 0.75,
-        "overall_score": 0.6664
+        "overall_score": 0.7914
       },
       "liquid/lfm-3-1.7b:free": {
         "avg_quality": 1.0,
+        "accuracy": 0.875,
         "avg_cost": 0.0,
         "avg_latency_ms": 4520.250033571431,
         "avg_input_tokens": 4450.857142857143,
@@ -766,10 +772,11 @@
         "max_context_utilization": 0.0921173095703125,
         "request_count": 7,
         "success_rate": 0.875,
-        "overall_score": 0.5196
+        "overall_score": 0.8321
       },
       "google/gemma-4-31b-it:free": {
         "avg_quality": 1.0,
+        "accuracy": 0.375,
         "avg_cost": 0.0,
         "avg_latency_ms": 720.4328436666856,
         "avg_input_tokens": 21.333333333333332,
@@ -779,7 +786,7 @@
         "max_context_utilization": 9.918212890625e-05,
         "request_count": 3,
         "success_rate": 0.375,
-        "overall_score": 0.9513
+        "overall_score": 0.5138
       }
     }
   }

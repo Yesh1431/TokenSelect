@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
-from ..storage import init_db
+from ..storage import init_db, repository
 from .routes_benchmarks import router as benchmarks_router
 from .routes_live import router as live_router
 from .routes_models import router as models_router
@@ -18,7 +18,9 @@ load_dotenv()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    init_db()
+    database = init_db()
+    with database.session_scope() as session:
+        repository.mark_interrupted_runs(session)  # background runs died with the previous process
     yield
 
 
@@ -26,7 +28,7 @@ app = FastAPI(
     title='TokenSelect',
     description='Provider-agnostic LLM evaluation and model selection',
     version=__version__,
-    license_info={'name': 'Proprietary', 'url': 'https://github.com/Yesh1431/TokenSelect/blob/master/LICENSE'},
+    license_info={'name': 'MIT', 'url': 'https://github.com/Yesh1431/TokenSelect/blob/master/LICENSE'},
     lifespan=lifespan,
 )
 app.include_router(models_router)

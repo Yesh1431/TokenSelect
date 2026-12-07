@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-03T08:37:09.369038+00:00",
+  "generated_at": "2026-12-06T02:38:07.204741+00:00",
   "label": "Real results: free OpenRouter models, run Dec 3 2026. Frontier models are shown with published specs only (not benchmarked).",
   "live": false,
   "includes_responses": false,
@@ -21,7 +21,7 @@
       ],
       "total_cost": 0,
       "total_tokens": 95084,
-      "best_balanced": "google/gemma-4-31b-it:free"
+      "best_balanced": "nvidia/nemotron-3-ultra-550b-a55b:free"
     },
     {
       "run_id": "e19bc8fd-7d6b-428c-a9de-e0f431f265e0",
@@ -40,7 +40,7 @@
       ],
       "total_cost": 0,
       "total_tokens": 93405,
-      "best_balanced": "google/gemma-4-31b-it:free"
+      "best_balanced": "nvidia/nemotron-3-ultra-550b-a55b:free"
     }
   ]
 }

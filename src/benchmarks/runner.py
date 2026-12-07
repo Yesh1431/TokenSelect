@@ -1,6 +1,7 @@
 """Benchmark runner: executes prompts across models and stores normalized results."""
 
 import asyncio
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..connectors import BaseConnector, ConnectorFactory, ModelResponse
 from ..metrics import calculate_cost, calculate_quality_score
-from ..storage import repository
+from ..storage import Prompt, repository
 
 ConnectorBuilder = Callable[[Dict[str, Any]], BaseConnector]
 
@@ -22,7 +23,25 @@ class BenchmarkError(ValueError):
 class PreparedRun:
     run_id: str
     configs: List[Dict[str, Any]]
-    pairs: List[tuple] = field(default_factory=list)  # (prompt_id, task_type, prompt dict, model config)
+    # (prompt_id, task_type, prompt dict, model config, request_id to overwrite or None)
+    pairs: List[tuple] = field(default_factory=list)
+
+
+class _Pacer:
+    """Spaces out call starts to at most ``per_minute`` (free tiers limit requests per minute)."""
+
+    def __init__(self, per_minute: float):
+        self.interval = 60.0 / per_minute
+        self.next_start = 0.0
+        self.lock = asyncio.Lock()
+
+    async def wait(self) -> None:
+        async with self.lock:
+            now = time.monotonic()
+            delay = max(0.0, self.next_start - now)
+            self.next_start = max(now, self.next_start) + self.interval
+        if delay:
+            await asyncio.sleep(delay)
 
 
 class BenchmarkRunner:
@@ -39,11 +58,13 @@ class BenchmarkRunner:
         connector_builder: Optional[ConnectorBuilder] = None,
         max_concurrency: int = 8,
         max_tokens: Optional[int] = None,
+        requests_per_minute: Optional[float] = None,
     ):
         self.session = db_session
         self.connector_builder = connector_builder or ConnectorFactory.for_model
         self.max_concurrency = max_concurrency
         self.max_tokens = max_tokens
+        self.requests_per_minute = requests_per_minute
 
     # ------------------------------------------------------------ model resolution
 
@@ -97,7 +118,24 @@ class BenchmarkRunner:
                 context_size=p.get('context_size'),
             )
             for cfg in configs:
-                prepared.pairs.append((prompt.prompt_id, prompt_task, p, cfg))
+                prepared.pairs.append((prompt.prompt_id, prompt_task, p, cfg, None))
+        return prepared
+
+    def prepare_retry(self, run_id: str) -> PreparedRun:
+        """Set up a re-run of a run's failed pairs; their rows are overwritten in place."""
+        if repository.get_run(self.session, run_id) is None:
+            raise BenchmarkError(f'Run not found: {run_id}')
+        failed = [r for r in repository.get_run_requests(self.session, run_id) if r['status'] != 'success']
+        if not failed:
+            raise BenchmarkError('This run has no failed requests to retry')
+        model_ids = sorted({r['model_id'] for r in failed})
+        configs = {c['model_id']: c for c in self.resolve_models([{'model_id': m} for m in model_ids])}
+        prepared = PreparedRun(run_id=run_id, configs=list(configs.values()))
+        for r in failed:
+            prompt = self.session.get(Prompt, r['prompt_id'])
+            p = {'prompt_text': prompt.prompt_text, 'expected_output': prompt.expected_output}
+            prepared.pairs.append((r['prompt_id'], r['task_type'], p, configs[r['model_id']], r['request_id']))
+        repository.finish_run(self.session, run_id, 'running')  # sets the status; finished again by execute()
         return prepared
 
     def _row(self, run_id: str, prompt_id: str, task_type: str, p: Dict[str, Any],
@@ -139,15 +177,18 @@ class BenchmarkRunner:
                 setup_errors[cfg['model_id']] = str(exc)
 
         sem = asyncio.Semaphore(self.max_concurrency)
+        pacer = _Pacer(self.requests_per_minute) if self.requests_per_minute else None
         statuses: List[str] = []
 
-        async def run_pair(prompt_id, task_type, p, cfg):
+        async def run_pair(prompt_id, task_type, p, cfg, request_id):
             connector = connectors[cfg['model_id']]
             if connector is None:
                 resp = ModelResponse.error(cfg['model_name'], cfg['provider'],
                                            setup_errors.get(cfg['model_id']) or 'No connector')
             else:
                 async with sem:
+                    if pacer:
+                        await pacer.wait()
                     try:
                         resp = await connector.generate(prompt=p['prompt_text'], model=cfg['model_name'],
                                                         max_tokens=self.max_tokens)
@@ -155,15 +196,21 @@ class BenchmarkRunner:
                         resp = ModelResponse.error(cfg['model_name'], cfg['provider'],
                                                    f'{type(exc).__name__}: {exc}')
             # No await between building and committing the row, so concurrent tasks don't interleave.
-            repository.add_requests(self.session, [self._row(prepared.run_id, prompt_id, task_type, p, cfg, resp)])
+            row = self._row(prepared.run_id, prompt_id, task_type, p, cfg, resp)
+            if request_id:
+                repository.replace_request(self.session, request_id, row)
+            else:
+                repository.add_requests(self.session, [row])
             statuses.append(resp.status)
 
         try:
             await asyncio.gather(*[run_pair(*pair) for pair in prepared.pairs])
         finally:
-            successes = statuses.count('success')
             done = len(statuses) == len(prepared.pairs)
-            status = ('completed' if successes == len(statuses) else
+            # Status over every row of the run, so a retry of some pairs is judged with the rest.
+            rows = repository.get_run_requests(self.session, prepared.run_id)
+            successes = sum(r['status'] == 'success' for r in rows)
+            status = ('completed' if successes == len(rows) else
                       'completed_with_errors' if successes else 'failed') if done else 'failed'
             repository.finish_run(self.session, prepared.run_id, status)
         return prepared.run_id

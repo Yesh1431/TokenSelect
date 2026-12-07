@@ -48,6 +48,7 @@
       completed_with_errors: ['partial', 'Some errors'],
       failed: ['bad', 'Failed'],
       running: ['running', 'Running'],
+      interrupted: ['bad', 'Interrupted'],
     };
     const [cls, label] = map[status] || ['partial', status || 'Unknown'];
     return `<span class="status ${cls}">${esc(label)}</span>`;
@@ -137,7 +138,8 @@
 
   function costQualityChart(id, rows) {
     draw(id, () => {
-      const layout = baseLayout('Quality score');
+      const layout = baseLayout('Accuracy');
+      layout.yaxis.tickformat = '.0%';
       layout.xaxis.title = { text: 'Average cost per request ($)' };
       const maxCost = Math.max(...rows.map((r) => r.avg_cost || 0)) || 1;
       layout.xaxis.range = [-maxCost * 0.1, maxCost * 1.1];
@@ -147,14 +149,14 @@
       return {
         data: [{
           type: 'scatter', mode: 'markers+text',
-          x: rows.map((r) => r.avg_cost), y: rows.map((r) => r.avg_quality),
+          x: rows.map((r) => r.avg_cost), y: rows.map((r) => r.accuracy),
           text: rows.map((r) => r.model_id),
           textposition: 'middle right',
           cliponaxis: false,
           textfont: { color: css('--text-primary'), size: 11 },
           marker: { size: 11, color: css('--series-1'), line: { color: css('--surface-1'), width: 2 } },
           hovertemplate: rows.map((r) =>
-            `<b>${esc(r.model_id)}</b><br>Quality: ${num(r.avg_quality, 3)}<br>Cost: ${money(r.avg_cost)}<extra></extra>`),
+            `<b>${esc(r.model_id)}</b><br>Accuracy: ${pct(r.accuracy)}<br>Cost: ${money(r.avg_cost)}<extra></extra>`),
         }],
         layout,
       };
@@ -263,6 +265,10 @@
         say(`Synced ${res.free.length} free and ${res.frontier.length} frontier models`
           + (res.missing.length ? `; not in catalog: ${res.missing.join(', ')}` : '.'));
         cache.clear();
+      } else if (button.dataset.action === 'retry') {
+        say('Retrying failed requests…');
+        await post(`benchmark/${encodeURIComponent(button.dataset.run)}/retry-failed`);
+        await route({ refresh: true });
       } else {
         say('Starting…');
         const res = await post('suites/free/start');
@@ -345,9 +351,20 @@
       const ok = rows.filter((r) => r.status === 'success');
       return ok.length ? ok.reduce((s2, r) => s2 + (r.quality_score || 0), 0) / ok.length : null;
     };
+    // Exact outcome per (model, size) for the table under the chart, where overlapping lines hide detail.
+    const needleOutcome = (model, size) => {
+      const rows = results.filter((r) => r.model_id === model && sizeOf.get(r.prompt_id) === size);
+      if (!rows.length) return '<span class="muted">—</span>';
+      const score = needleCell(model, size);
+      if (score == null) return '<span class="status partial">Error</span>';
+      return score >= 1 ? '<span class="status ok">Found</span>' : '<span class="status bad">Missed</span>';
+    };
     const recs = recommendation ? Object.entries(recommendation.recommendations) : [];
     const recValue = (kind, rec) => (kind === 'best_cost' ? `${money(rec.score)} / request`
-      : kind === 'best_speed' ? `${ms(rec.score)} avg` : `score ${num(rec.score, 3)}`);
+      : kind === 'best_speed' ? `${ms(rec.score)} avg`
+        : kind === 'best_quality' ? `${pct(rec.score)} accuracy` : `score ${num(rec.score, 3)}`);
+    const answered = (rec) => recommendation.all_models?.[rec.model_id]?.success_rate;
+    const notes = (recommendation && recommendation.notes) || [];
 
     app.innerHTML = `
       <p><a href="#/">← All runs</a></p>
@@ -357,6 +374,10 @@
       ${running ? `<div class="surface tile"><div class="label">In progress</div>
         <div class="progress"><span style="width:${pct(results.length / (total || 1))}"></span></div>
         <div class="sub">${num(results.length)} of ${num(total)} requests done · updates every ${POLL_MS / 1000}s</div></div>` : ''}
+      ${live && !running && ok.length < results.length ? `<div class="actions">
+        <button class="btn btn-primary" type="button" data-action="retry" data-run="${esc(run.run_id)}">Retry ${num(results.length - ok.length)} failed</button>
+        <span class="note">Re-runs only the failed requests, paced for free-tier rate limits.</span>
+      </div><div class="toast" id="toast" role="status"></div>` : ''}
       <div class="tiles">
         ${tile('Succeeded', `${num(ok.length)} / ${num(total)}`, `${pct(results.length ? ok.length / results.length : null)} of finished requests`)}
         ${tile('Total tokens', num(totalTokens), estimated ? 'some counts estimated' : '')}
@@ -367,15 +388,17 @@
       ${recs.length ? `<h2>Recommendations</h2><div class="cards">${recs.map(([kind, rec]) => `
         <div class="card surface"><div class="kind">${esc(REC_LABELS[kind] || kind)}</div>
           <div class="model">${esc(rec.model_id)}</div>
-          <div class="reason">${esc(recValue(kind, rec))}</div></div>`).join('')}</div>
+          <div class="reason">${esc(recValue(kind, rec))}${answered(rec) == null ? ''
+            : ` · answered ${pct(answered(rec))}`}</div></div>`).join('')}</div>
+        ${notes.includes('All models cost the same') ? '<p class="muted">All models cost the same, so there is no cheapest pick.</p>' : ''}
         ${recommendation.quality_available ? '' : '<p class="muted">No quality scores in this run: add <code>expected_output</code> to prompts to rank by quality.</p>'}`
         : ''}
 
       ${comparison.length ? `
         <h2>By model</h2>
         <div class="charts">
-          ${hasQuality ? `<div class="chart surface"><h3>${hasCost ? 'Cost vs quality' : 'Accuracy'}</h3>
-            <p class="hint">${hasCost ? 'Up and to the left is better.' : 'Share of answers matching the expected output.'}</p>
+          ${hasQuality ? `<div class="chart surface"><h3>${hasCost ? 'Cost vs accuracy' : 'Accuracy'}</h3>
+            <p class="hint">${hasCost ? 'Up and to the left is better.' : 'Correct answers out of all scored prompts; failed requests count as wrong.'}</p>
             <div class="plot" id="c-cq"></div></div>` : ''}
           <div class="chart surface"><h3>Average latency</h3><p class="hint">Time to full response.</p><div class="plot" id="c-latency"></div></div>
           <div class="chart surface"><h3>Tokens per request</h3><p class="hint">Reasoning models spend more output tokens.</p><div class="plot" id="c-tokens"></div></div>
@@ -388,12 +411,17 @@
           ${hasUtilization ? `<div class="chart surface"><h3>Context window used</h3>
             <p class="hint">Largest prompt as a share of each model's window.</p>
             <div class="plot" id="c-util"></div></div>` : ''}
-        </div>` : ''}
+        </div>
+        ${sizes.length ? `<h3 class="subhead">Needle results by prompt size</h3>${table([
+          { label: 'Model', render: (m) => esc(m) },
+          ...sizes.map((size) => ({ label: `${tokensShort(size)} tokens`, render: (m) => needleOutcome(m, size) })),
+        ], models)}` : ''}` : ''}
         <h2>Comparison table</h2>
         ${table([
           { label: 'Model', render: (r) => esc(r.model_id) },
           { label: 'Success', num: true, render: (r) => pct(r.success_rate) },
-          { label: 'Quality', num: true, render: (r) => num(r.avg_quality, 3) },
+          { label: 'Accuracy', num: true, render: (r) => pct(r.accuracy) },
+          { label: 'Quality (answered)', num: true, render: (r) => num(r.avg_quality, 3) },
           { label: 'Avg cost', num: true, render: (r) => money(r.avg_cost) },
           { label: 'Avg latency', num: true, render: (r) => ms(r.avg_latency_ms) },
           { label: 'Window used (max)', num: true, render: (r) => pctFine(r.max_context_utilization) },
@@ -422,8 +450,8 @@
       if (hasCost) barChart('c-cost', comparison, 'avg_cost', 'Cost ($)', money);
       barChart('c-latency', comparison, 'avg_latency_ms', 'Latency (ms)', ms);
       tokenChart('c-tokens', comparison);
-      if (hasQuality && hasCost) costQualityChart('c-cq', comparison.filter((c) => c.avg_quality != null));
-      else if (hasQuality) barChart('c-cq', comparison, 'avg_quality', 'Accuracy', pct, true);
+      if (hasQuality && hasCost) costQualityChart('c-cq', comparison.filter((c) => c.accuracy != null));
+      else if (hasQuality) barChart('c-cq', comparison, 'accuracy', 'Accuracy', pct, true);
       if (sizes.length) needleChart('c-needle', sizes, models, needleCell);
       if (hasUtilization) utilizationChart('c-util', comparison);
     }

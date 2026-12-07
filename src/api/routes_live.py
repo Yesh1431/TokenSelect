@@ -33,10 +33,22 @@ async def start_suite(name: str):
     """Start a suite run in the background; poll /data/runs/{run_id}.json for progress."""
     from ..suite import prepare_suite  # local import: suite imports the runner
 
+    return _start_in_background(lambda session: prepare_suite(session, name))
+
+
+@router.post('/benchmark/{run_id}/retry-failed', status_code=202)
+async def retry_failed(run_id: str, suite: str = 'free'):
+    """Re-run only the failed requests of a run, in the background, with the suite's pacing."""
+    from ..suite import prepare_suite_retry
+
+    return _start_in_background(lambda session: prepare_suite_retry(session, suite, run_id))
+
+
+def _start_in_background(prepare):
     session = db.get_session()
     try:
-        runner, prepared = prepare_suite(session, name)
-    except ValueError as exc:  # unknown suite or no models
+        runner, prepared = prepare(session)
+    except ValueError as exc:  # unknown suite, no models, unknown run or nothing to retry
         session.close()
         raise HTTPException(status_code=400, detail=str(exc))
 

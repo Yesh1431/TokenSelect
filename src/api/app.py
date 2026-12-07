@@ -28,6 +28,7 @@ app = FastAPI(
     title='TokenSelect',
     description='Provider-agnostic LLM evaluation and model selection',
     version=__version__,
+    license_info={'name': 'MIT', 'url': 'https://github.com/Yesh1431/TokenSelect/blob/master/LICENSE'},
     lifespan=lifespan,
 )
 app.include_router(models_router)

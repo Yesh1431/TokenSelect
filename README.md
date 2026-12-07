@@ -208,4 +208,4 @@ See `CONTEXT.md` for the history and design decisions, and `AGENTS.md` for contr
 
 ## License
 
-MIT
+MIT. Copyright (c) 2026 Yeshwanth Chowdhary Mineni. See [LICENSE](LICENSE).

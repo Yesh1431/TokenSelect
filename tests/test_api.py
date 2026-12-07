@@ -63,3 +63,8 @@ def test_benchmark_flow(client):
 def test_unknown_run_is_404(client):
     assert client.get('/benchmark/nope').status_code == 404
     assert client.post('/recommend', json={'run_id': 'nope'}).status_code == 404
+
+
+def test_api_metadata_declares_mit_license(client):
+    info = client.get('/openapi.json').json()['info']
+    assert info['license']['name'] == 'MIT'

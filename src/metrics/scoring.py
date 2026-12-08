@@ -69,11 +69,14 @@ def recommend_best_model(
                              'reason': f"Lowest average cost (${s['avg_cost']:.6f})"}
     else:
         notes.append('All models cost the same')
-    reliable = {m: s for m, s in stats.items() if s['success_rate'] >= MIN_SUCCESS_FOR_SPEED} or stats
-    mid, s = min(reliable.items(), key=lambda x: x[1]['avg_latency_ms'])
-    recs['best_speed'] = {'model_id': mid, 'score': s['avg_latency_ms'],
-                          'reason': f"Fastest average latency ({s['avg_latency_ms']:.0f} ms, "
-                                    f"{s['success_rate']:.0%} of requests answered)"}
+    reliable = {m: s for m, s in stats.items() if s['success_rate'] >= MIN_SUCCESS_FOR_SPEED}
+    if reliable:
+        mid, s = min(reliable.items(), key=lambda x: x[1]['avg_latency_ms'])
+        recs['best_speed'] = {'model_id': mid, 'score': s['avg_latency_ms'],
+                              'reason': f"Fastest average latency ({s['avg_latency_ms']:.0f} ms, "
+                                        f"{s['success_rate']:.0%} of requests answered)"}
+    else:
+        notes.append('No model answered at least half of its requests')
     mid, s = max(stats.items(), key=lambda x: x[1]['overall_score'])
     recs['best_balanced'] = {'model_id': mid, 'score': s['overall_score'],
                              'reason': f"Best overall balance (score: {s['overall_score']:.4f})"}

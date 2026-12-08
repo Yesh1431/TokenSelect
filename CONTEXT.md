@@ -123,6 +123,10 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
 - **Kept the `src` package name.** Renaming to `tokenselect` with a `pyproject.toml` is a pure-move change that
   should be its own commit.
 - **No AI attribution in this repository.** Set in `.claude/settings.json` and `AGENTS.md`.
+- **Follow-ups from the review of the December fixes.** "Fastest" no longer falls back to every model when none
+  answered half its requests: there is no speed pick and `notes` says why. `prepare_retry` refuses a run that is
+  `running`, so two retries can't overwrite each other's rows. A retry of an interrupted run whose planned pairs
+  never all started ends `interrupted`, not `completed`, because the missing pairs still have no result.
 - **Free models benchmarked, frontier as specs.** The budget is $0, so frontier models can't be called. They
   are compared on what is published (context window, price) and labeled "not benchmarked" everywhere, rather
   than mixed with numbers we didn't measure.

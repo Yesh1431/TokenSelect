@@ -123,8 +123,11 @@ class BenchmarkRunner:
 
     def prepare_retry(self, run_id: str) -> PreparedRun:
         """Set up a re-run of a run's failed pairs; their rows are overwritten in place."""
-        if repository.get_run(self.session, run_id) is None:
+        run = repository.get_run(self.session, run_id)
+        if run is None:
             raise BenchmarkError(f'Run not found: {run_id}')
+        if run.status == 'running':  # two retries at once would overwrite each other's rows
+            raise BenchmarkError('This run is already running: wait for it to finish before retrying')
         failed = [r for r in repository.get_run_requests(self.session, run_id) if r['status'] != 'success']
         if not failed:
             raise BenchmarkError('This run has no failed requests to retry')
@@ -210,8 +213,14 @@ class BenchmarkRunner:
             # Status over every row of the run, so a retry of some pairs is judged with the rest.
             rows = repository.get_run_requests(self.session, prepared.run_id)
             successes = sum(r['status'] == 'success' for r in rows)
-            status = ('completed' if successes == len(rows) else
-                      'completed_with_errors' if successes else 'failed') if done else 'failed'
+            total = repository.get_run(self.session, prepared.run_id).total_requests
+            if not done:
+                status = 'failed'
+            elif total and len(rows) < total:  # an interrupted run's never-started pairs have no row
+                status = 'interrupted'
+            else:
+                status = ('completed' if successes == len(rows) else
+                          'completed_with_errors' if successes else 'failed')
             repository.finish_run(self.session, prepared.run_id, status)
         return prepared.run_id
 

@@ -49,3 +49,11 @@ def test_no_cheapest_pick_when_all_cost_the_same():
 def test_cheapest_pick_when_costs_differ():
     rows = [row('a', 'p1', cost=0.01), row('b', 'p1', cost=0.002)]
     assert recommend_best_model(rows)['recommendations']['best_cost']['model_id'] == 'b'
+
+
+def test_no_fastest_pick_when_no_model_answered_half():
+    rows = ([row('a', 'p1', latency=300)] + [row('a', p, ok=False) for p in ('p2', 'p3', 'p4')]
+            + [row('b', 'p1', latency=900)] + [row('b', p, ok=False) for p in ('p2', 'p3', 'p4')])
+    result = recommend_best_model(rows)
+    assert 'best_speed' not in result['recommendations']
+    assert 'No model answered at least half of its requests' in result['notes']

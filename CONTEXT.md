@@ -82,7 +82,7 @@ key, a real-time dashboard, **no money** (the key is limited to $0).
 | Schema | `src/storage/models.py` | `Model.model_class`, `Model.source`; `Prompt.case_id`, `Prompt.context_size`; `BenchmarkRun.total_requests`; `ModelRequest.context_utilization`. (Existing databases gain these columns automatically since improvement step 5.) |
 | Metrics | `src/metrics/aggregate.py`, `src/analytics/comparison.py` | `avg_context_utilization`, `max_context_utilization` per model. |
 | Export | `src/export.py` | `build_index()` (used by the CLI and the live API), `run_summary()`, `public_error()` (reduces `HTTP NNN: {json}` provider bodies to their message; they can contain an account `user_id`). |
-| Live API | `src/api/routes_live.py`, `src/api/app.py` | `GET /suites`, `POST /catalog/sync?suite=`, `POST /suites/{name}/start` (202, runs in the background with its own session), `GET /data/index.json`, `/data/models.json`, `/data/runs/{id}.json` (same documents as the static export, `live: true`). `site/` is mounted at `/` after all routes. |
+| Live API | `src/api/routes_live.py`, `src/api/app.py` | `GET /suites` (with each suite's request count and pacing), `POST /catalog/sync?suite=`, `POST /suites/{name}/start` (202, runs in the background with its own session), `GET /data/index.json`, `/data/models.json`, `/data/runs/{id}.json` (same documents as the static export, `live: true`). `site/` is mounted at `/` after all routes. |
 | Site | `site/index.html`, `style.css`, `app.js` | New look: Manrope / Space Grotesk / JetBrains Mono, pill buttons (`.btn-primary`, `.btn-ghost`), segmented nav, indigo accent. Live mode (when `index.live`): Live badge, "Run free suite" and "Sync catalog" buttons, progress bar, polling every 3 s while a run is running. New charts: accuracy, needle-in-a-haystack by prompt size (line per model), context window used (largest prompt / window), context windows free vs frontier (two series). Models page: class pill, $/1M prices, "Not benchmarked" for frontier. Zero cost shows as `$0`; long error details are truncated with the full text on hover. |
 | Tests | `tests/test_live.py`, additions in `test_http_connector.py`, `test_export.py` | Catalog sync (mock transport), needle cases, utilization, suite prepare/execute, live start + data endpoints + privacy, site served at `/`, token-limit message, `public_error`. 41 → 51 tests. |
 
@@ -107,6 +107,22 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
 | 5 | Existing databases | `Database.create_tables()` now adds columns that exist in the models but not in the database (nullable ones only, via `ALTER TABLE … ADD COLUMN`), so a `tokenselect.db` from before the live change keeps working with its data. A missing *required* column raises a clear error instead. Verified on a database built with the schema at `0b4732c`. |
 | 6 | Quality matching | An exact match now ignores case, surrounding quotes/backticks/markdown emphasis and trailing punctuation, so `"Saturn."` or `**Saturn**` scores 1.0 instead of the 0.7 partial-match score. Signs and inner text still count (`-5` ≠ `5`). Scores are computed when a run executes, so existing rows keep their scores; the published runs had no affected answers. |
 | 7 | Needle table | Under the needle chart, a table shows each model × prompt size as Found / Missed / Error / — (not run), because overlapping lines at 100% hid which model did what. |
+
+## UI polish (December 2026, fourth change)
+
+From the UI review (desktop and phone, light and dark), the first batch of small fixes:
+
+| Change | What and why |
+|---|---|
+| Theme toggle | A sun/moon icon button instead of the words "Dark"/"Light". It shows the theme you switch to; `aria-label` and tooltip say "Switch to dark/light theme". |
+| Phone header | One row at phone width (it wrapped to two). The Live badge shrinks to its pulsing dot (text still read by screen readers). |
+| Tap targets | On phones, tabs, buttons and the theme toggle are at least 40px tall. |
+| Run free suite | Says what a click costs: "32 requests · at least 2 min · counts against the free daily request limit" (from `GET /suites`, which now returns `requests` and `requests_per_minute`). Disabled while a run is in progress. |
+| Recommendation cards | "Best balanced" shows the measures behind it (accuracy, average latency, and cost when costs differ) instead of "score 1.063". |
+
+Next candidates from the review: distinguishable run names and a lighter runs table, short model names on chart
+labels, a requests filter, "$0.75" price format, a "run it yourself" link on Pages, "updated Xs ago", and a model
+detail view.
 
 ## Decision log
 
@@ -156,6 +172,10 @@ Reviewed what was built and ranked the next steps by impact; each step is its ow
   reserved" `LICENSE` was drafted first; the maintainer chose the standard MIT license instead, naming them as
   copyright holder. The README and the API's OpenAPI metadata say "MIT". A key-based tier system was built and
   dropped (PR #11, closed) on request.
+- **Design rules recorded before the restyle.** The maintainer set typography (Plus Jakarta Sans, JetBrains
+  Mono), button (6px radius, weight 500, 14px, distinct hover/active/disabled/focus states) and hierarchy (one
+  primary action per view) rules. `AGENTS.md` holds a plain-CSS version; the site is restyled only on the
+  maintainer's go-ahead.
 - **One Pages workflow.** `pages.yml` publishes only `site/`. GitHub's starter `static.yml` (added when Pages
   was switched to GitHub Actions) was removed: it published the whole repository on every push to `master`, which
   would replace the report with a 404 on the next push that didn't touch `site/`.

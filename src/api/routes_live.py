@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..benchmarks import BenchmarkError
-from ..benchmarks.cases import list_suites, load_suite
+from ..benchmarks.cases import build_prompts, list_suites, load_suite
 from ..catalog import sync_suite_models
 from ..export import build_index, export_models, export_run, jsonable
 from ..storage import db, get_db, repository
@@ -17,7 +17,14 @@ _tasks: set = set()  # keep references so background runs aren't garbage-collect
 
 @router.get('/suites')
 def suites():
-    return {'suites': [{'id': n, 'description': load_suite(n).get('description')} for n in list_suites()]}
+    """Suites with the number of requests a run makes (prompts x free models) and its pacing."""
+    out = []
+    for n in list_suites():
+        suite = load_suite(n)
+        out.append({'id': n, 'description': suite.get('description'),
+                    'requests': len(build_prompts(suite)) * len(suite.get('free_models') or []),
+                    'requests_per_minute': suite.get('requests_per_minute')})
+    return {'suites': out}
 
 
 @router.post('/catalog/sync')

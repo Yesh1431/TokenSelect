@@ -122,8 +122,9 @@ Benchmark free open models on OpenRouter and compare them with frontier models' 
    python -m uvicorn src.api.app:app
    ```
 
-3. Open http://localhost:8000, click **Sync catalog**, then **Run free suite**. The run page fills in as answers
-   arrive (it refreshes every 3 seconds).
+3. Open http://localhost:8000, click **Sync catalog**, then **Run free suite**. The button says how many
+   requests a run makes and is disabled while a run is in progress. The run page fills in as answers arrive (it
+   refreshes every 3 seconds).
 
 Or from the command line:
 

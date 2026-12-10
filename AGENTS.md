@@ -112,7 +112,7 @@ python -m http.server 8080 --directory site      # view the static report locall
 | Recommendations | `src/metrics/scoring.py` |
 | All database reads/writes | `src/storage/repository.py` |
 | HTTP API | `src/api/routes_*.py`, schemas in `src/api/schemas.py`; `routes_live.py` = background suite runs, catalog sync, live `/data/*.json` |
-| Report website | `src/export.py` builds the report documents (`build_index`, `export_run`, `export_models`); `site/` is static HTML/JS, no build step. The same `site/` runs in two modes: static (Pages, reads committed `site/data`) and live (served by the API at `/`, reads `/data/*.json` built from the database, polls while a run is running) |
+| Report website | `src/export.py` builds the report documents (`build_index`, `export_run`, `export_models`); `site/` is static HTML/JS, no build step (`site/labels.js` holds the run and model label helpers, tested with Node). The same `site/` runs in two modes: static (Pages, reads committed `site/data`) and live (served by the API at `/`, reads `/data/*.json` built from the database, polls while a run is running) |
 | Site look | `site/style.css` tokens on `:root` with light/dark; fonts Manrope (text), Space Grotesk (headings), JetBrains Mono (code/ids) from Google Fonts; buttons are `.btn` + `.btn-primary` / `.btn-ghost` (`.btn-sm`). Chart colors use the `--series-1..4` tokens only. Current look; the target rules are in "Site look: design rules" below |
 
 ### Site look: design rules

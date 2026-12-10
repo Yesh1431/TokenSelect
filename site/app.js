@@ -40,7 +40,7 @@
   const tokensShort = (v) => (v == null ? '—' : v >= 1e6 ? `${num(v / 1e6, v % 1e6 ? 2 : 0)}M`
     : v >= 1e3 ? `${num(v / 1e3, 0)}K` : num(v));
   const perMillion = (per1k) => (per1k == null ? '—' : per1k === 0 ? 'Free' : money(per1k * 1000));
-  const date = (v) => (v ? new Date(v).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const { when: date, runWhen, shortNames, wrap } = window.TSLabels;
 
   function runStatus(status) {
     const map = {
@@ -73,6 +73,17 @@
 
   const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const charts = [];
+  // Short model names for chart labels (full ids stay in hovers and tables); set by each view before drawing.
+  let modelNames = new Map();
+  const nameOf = (id) => modelNames.get(id) || id;
+  // Category axis of model ids, labelled with short names. Horizontal ticks wrap onto lines, narrower on phones.
+  const modelAxis = (axis, ids, wrapped = true) => {
+    const phone = window.innerWidth < 600;
+    return Object.assign(axis, {
+      tickmode: 'array', tickvals: ids, tickangle: 0, tickfont: { size: phone ? 11 : 12 },
+      ticktext: ids.map((id) => (wrapped ? wrap(esc(nameOf(id)), phone ? 8 : 12) : esc(nameOf(id)))),
+    });
+  };
 
   function baseLayout(yTitle) {
     return {
@@ -113,14 +124,15 @@
         marker: { color: css('--series-1'), cornerradius: 4 },
         hovertemplate: rows.map((r) => `<b>${esc(r.model_id)}</b><br>${esc(yTitle)}: ${fmt(r[key])}<extra></extra>`),
       }],
-      layout: share ? shareAxis(baseLayout(yTitle)) : baseLayout(yTitle),
+      layout: modelLayout(share ? shareAxis(baseLayout(yTitle)) : baseLayout(yTitle), rows),
     }));
   }
+  const modelLayout = (layout, rows) => { modelAxis(layout.xaxis, rows.map((r) => r.model_id)); return layout; };
   const shareAxis = (layout) => { Object.assign(layout.yaxis, { tickformat: '.0%', range: [0, 1.05] }); return layout; };
 
   function tokenChart(id, rows) {
     draw(id, () => {
-      const layout = baseLayout('Tokens per request');
+      const layout = modelLayout(baseLayout('Tokens per request'), rows);
       layout.showlegend = true;
       layout.legend = { orientation: 'h', y: 1.12, x: 0, font: { color: css('--text-primary') } };
       layout.margin.t = 28;
@@ -150,7 +162,7 @@
         data: [{
           type: 'scatter', mode: 'markers+text',
           x: rows.map((r) => r.avg_cost), y: rows.map((r) => r.accuracy),
-          text: rows.map((r) => r.model_id),
+          text: rows.map((r) => esc(nameOf(r.model_id))),
           textposition: 'middle right',
           cliponaxis: false,
           textfont: { color: css('--text-primary'), size: 11 },
@@ -174,7 +186,7 @@
   // Share of each model's context window used by the largest prompt it answered.
   function utilizationChart(id, rows) {
     draw(id, () => {
-      const layout = baseLayout('Window used');
+      const layout = modelLayout(baseLayout('Window used'), rows);
       layout.yaxis.tickformat = '.1%';
       return {
         data: [{
@@ -198,7 +210,7 @@
       layout.xaxis.type = 'category';
       return {
         data: models.map((m, i) => ({
-          type: 'scatter', mode: 'lines+markers', name: m,
+          type: 'scatter', mode: 'lines+markers', name: esc(nameOf(m)),
           x: sizes.map(tokensShort), y: sizes.map((size) => cell(m, size)),
           line: { color: css(SERIES[i % SERIES.length]), width: 2 },
           marker: { size: 8, color: css(SERIES[i % SERIES.length]), line: { color: css('--surface-1'), width: 2 } },
@@ -216,8 +228,8 @@
       const sorted = models.filter((m) => m.context_window).sort((a, b) => a.context_window - b.context_window);
       const layout = withLegend(baseLayout(''));
       layout.xaxis = { ...layout.yaxis, title: { text: 'Tokens' }, tickprefix: '' };
-      layout.yaxis = { automargin: true, linecolor: css('--border'), categoryorder: 'array',
-                       categoryarray: sorted.map((m) => m.model_id) };
+      layout.yaxis = modelAxis({ automargin: true, linecolor: css('--border'), categoryorder: 'array',
+                                 categoryarray: sorted.map((m) => m.model_id) }, sorted.map((m) => m.model_id), false);
       layout.margin.l = 12;
       layout.bargap = 0.35;
       const series = [['free', 'Free (benchmarked)', '--series-1'], ['frontier', 'Frontier (specs only)', '--series-2']];
@@ -303,6 +315,7 @@
     const tokens = runs.reduce((s, r) => s + (r.total_tokens || 0), 0);
     const requests = runs.reduce((s, r) => s + (r.requests || 0), 0);
     const ok = runs.reduce((s, r) => s + (r.successful || 0), 0);
+    const started = runWhen(runs);
 
     app.innerHTML = `
       ${index.label ? `<div class="banner">${esc(index.label)}</div>` : ''}
@@ -316,7 +329,8 @@
         ${tile('Spend', money(cost))}
       </div>
       ${runs.length ? table([
-        { label: 'Run', render: (r) => `<a href="#/run/${encodeURIComponent(r.run_id)}">${esc(r.benchmark_name)}</a>` },
+        { label: 'Run', render: (r) => `<a href="#/run/${encodeURIComponent(r.run_id)}">${esc(r.benchmark_name)}</a>`
+          + `<div class="run-when">${esc(started.get(r.run_id))}</div>` },
         { label: 'Status', render: (r) => runStatus(r.status) },
         { label: 'Task', render: (r) => esc(r.task_type || '—') },
         { label: 'Models', num: true, render: (r) => num(r.models.length) },
@@ -324,7 +338,6 @@
         { label: 'Tokens', num: true, render: (r) => num(r.total_tokens) },
         { label: 'Cost', num: true, render: (r) => money(r.total_cost) },
         { label: 'Best balanced', render: (r) => esc(r.best_balanced || '—') },
-        { label: 'Created', render: (r) => esc(date(r.created_at)) },
       ], runs) : emptyState('No runs exported yet.')}`;
     return runs.some((r) => r.status === 'running');
   }
@@ -336,6 +349,13 @@
   async function viewRun(runId) {
     const data = await load(`data/runs/${encodeURIComponent(runId)}.json`);
     const { run, results, comparison, recommendation, prompts = [] } = data;
+    // The index tells whether another run shares this one's name and start time; the catalog gives short names.
+    const [others, catalog] = await Promise.all([
+      load('data/index.json').then((d) => d.runs || []).catch(() => []),
+      load('data/models.json').then((d) => d.models || []).catch(() => []),
+    ]);
+    const started = runWhen(others.some((r) => r.run_id === run.run_id) ? others : [run]).get(run.run_id);
+    modelNames = shortNames(comparison.map((c) => c.model_id), catalog);
     const running = run.status === 'running';
     const ok = results.filter((r) => r.status === 'success');
     const totalCost = ok.reduce((s, r) => s + (r.cost || 0), 0);
@@ -381,7 +401,8 @@
     app.innerHTML = `
       <p><a href="#/">← All runs</a></p>
       <h1>${esc(run.benchmark_name)}</h1>
-      <p class="muted">${runStatus(run.status)} · task <b>${esc(run.task_type || '—')}</b> · ${esc(date(run.created_at))}
+      <p class="run-started">Started ${esc(started)}</p>
+      <p class="muted">${runStatus(run.status)} · task <b>${esc(run.task_type || '—')}</b>
         · <span class="mono">${esc(run.run_id)}</span></p>
       ${running ? `<div class="surface tile"><div class="label">In progress</div>
         <div class="progress"><span style="width:${pct(results.length / (total || 1))}"></span></div>
@@ -500,6 +521,7 @@
           { label: 'Benchmarked', render: (m) => (m.active_flag ? 'Yes' : '<span class="muted">Not benchmarked</span>') },
         ], [...models].sort((a, b) => (a.model_class === b.model_class ? 0 : a.model_class === 'frontier' ? 1 : -1)))}`
         : emptyState('No models exported yet.')}`;
+    modelNames = shortNames(models.map((m) => m.model_id), models);
     if (models.length) windowChart('c-windows', models);
     return false;
   }

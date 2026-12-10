@@ -120,12 +120,24 @@ From the UI review (desktop and phone, light and dark), the first batch of small
 | Run free suite | Says what a click costs: "32 requests · at least 2 min · counts against the free daily request limit" (from `GET /suites`, which now returns `requests` and `requests_per_minute`). Disabled while a run is in progress. |
 | Recommendation cards | "Best balanced" shows the measures behind it (accuracy, average latency, and cost when costs differ) instead of "score 1.063". |
 
-Next candidates from the review: distinguishable run names and a lighter runs table, short model names on chart
-labels, a requests filter, "$0.75" price format, a "run it yourself" link on Pages, "updated Xs ago", and a model
-detail view.
+## Readable runs and charts (December 2026, fifth change)
+
+The next two items from the UI review. Label helpers live in `site/labels.js` (loaded before `app.js`, tested with
+Node in `tests/test_site_labels.py`, skipped when Node isn't installed).
+
+| Change | What and why |
+|---|---|
+| Run names | Both published runs are called "Free models vs frontier", so they looked the same. The runs table shows each run's start date and time under its name (the separate Created column is gone), and the run page shows "Started …" under the title. Runs that share a name and a start minute also show the first 8 characters of their id. |
+| Times in the viewer's zone | `created_at` is stored in UTC without an offset, and the browser read it as local time, so run times were off by the viewer's UTC offset. The site now reads offset-less times as UTC. Dates show as "Dec 3, 2026, 2:32 AM". |
+| Chart labels | Charts label models with short names from the catalog ("NVIDIA: Nemotron 3 Ultra (free)" → "Nemotron 3 Ultra"), written level and wrapped onto lines instead of long tilted ids; tighter on phones. Hovers and tables keep the full model id. Models missing from the catalog, or two models with the same short name, fall back to the id without provider and tag. |
+
+Next candidates from the review: a requests filter, "$0.75" price format, a "run it yourself" link on Pages,
+"updated Xs ago", and a model detail view.
 
 ## Decision log
 
+- **Short names on charts, full ids in tables.** Chart axes have room for a few words; tables and hovers keep the
+  exact id so a reader can still tell variants apart and copy it.
 - **Generic HTTP connector before more UI.** The spec's endpoint registry was stored but never executed; nothing
   else mattered until a registered endpoint could be benchmarked.
 - **Keys by env-var name only.** Keeps secrets out of the database, exports and the public site.

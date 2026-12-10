@@ -50,7 +50,12 @@
     return lines.join('<br>');
   }
 
-  const api = { parseTime, when, runWhen, shortNames, wrap };
+  // Longest tick line, in characters, that fits one of `count` categories on an axis `plotPx` wide: a character
+  // is about half an em, and a tenth of each slot stays free as a gap between neighbours. Never below 6.
+  const wrapWidth = (plotPx, count, fontPx) =>
+    Math.max(6, Math.floor(((plotPx / Math.max(count, 1)) * 0.9) / (fontPx * 0.5)));
+
+  const api = { parseTime, when, runWhen, shortNames, wrap, wrapWidth };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.TSLabels = api;
 })();

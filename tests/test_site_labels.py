@@ -69,3 +69,14 @@ def test_chart_labels_use_short_model_names():
 def test_long_labels_wrap_at_spaces():
     assert run_js("return L.wrap('Nemotron 3.5 Lightning');") == 'Nemotron 3.5<br>Lightning'
     assert run_js("return L.wrap('Gemma 4 31B');") == 'Gemma 4 31B'
+
+
+def test_tick_lines_fit_each_category():
+    # A desktop chart card: about 245px of plot for four models at 12px. "Nemotron 3.5" on one line ran into
+    # its neighbours there; lines of nine characters leave a gap.
+    assert run_js("return L.wrapWidth(245, 4, 12);") == 9
+    assert run_js("return L.wrap('Nemotron 3.5 Lightning', L.wrapWidth(245, 4, 12));") == 'Nemotron<br>3.5<br>Lightning'
+    assert run_js("return L.wrap('Gemma 4 31B', L.wrapWidth(245, 4, 12));") == 'Gemma 4<br>31B'
+    # More room per model allows longer lines; very little room never goes below six characters.
+    assert run_js("return L.wrapWidth(360, 4, 11);") == 14
+    assert run_js("return L.wrapWidth(100, 10, 12);") == 6

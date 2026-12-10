@@ -40,7 +40,7 @@
   const tokensShort = (v) => (v == null ? '—' : v >= 1e6 ? `${num(v / 1e6, v % 1e6 ? 2 : 0)}M`
     : v >= 1e3 ? `${num(v / 1e3, 0)}K` : num(v));
   const perMillion = (per1k) => (per1k == null ? '—' : per1k === 0 ? 'Free' : money(per1k * 1000));
-  const { when: date, runWhen, shortNames, wrap } = window.TSLabels;
+  const { when: date, runWhen, shortNames, wrap, wrapWidth } = window.TSLabels;
 
   function runStatus(status) {
     const map = {
@@ -76,12 +76,14 @@
   // Short model names for chart labels (full ids stay in hovers and tables); set by each view before drawing.
   let modelNames = new Map();
   const nameOf = (id) => modelNames.get(id) || id;
-  // Category axis of model ids, labelled with short names. Horizontal ticks wrap onto lines, narrower on phones.
-  const modelAxis = (axis, ids, wrapped = true) => {
-    const phone = window.innerWidth < 600;
+  // Category axis of model ids, labelled with short names. Horizontal ticks wrap onto lines as narrow as one
+  // category's share of the chart `el`, so neighbouring names don't run into each other.
+  const modelAxis = (axis, ids, wrapped = true, el = null) => {
+    const size = window.innerWidth < 600 ? 11 : 12;
+    const lineChars = wrapWidth(((el && el.clientWidth) || window.innerWidth) - 80, ids.length, size);
     return Object.assign(axis, {
-      tickmode: 'array', tickvals: ids, tickangle: 0, tickfont: { size: phone ? 11 : 12 },
-      ticktext: ids.map((id) => (wrapped ? wrap(esc(nameOf(id)), phone ? 8 : 12) : esc(nameOf(id)))),
+      tickmode: 'array', tickvals: ids, tickangle: 0, tickfont: { size },
+      ticktext: ids.map((id) => (wrapped ? wrap(esc(nameOf(id)), lineChars) : esc(nameOf(id)))),
     });
   };
 
@@ -106,33 +108,33 @@
   function draw(id, build) {
     charts.push({ id, build });
     const el = document.getElementById(id);
-    if (el && window.Plotly) { const { data, layout } = build(); Plotly.newPlot(el, data, layout, config); }
+    if (el && window.Plotly) { const { data, layout } = build(el); Plotly.newPlot(el, data, layout, config); }
   }
 
   function redrawAll() {
     for (const { id, build } of charts) {
       const el = document.getElementById(id);
-      if (el && window.Plotly) { const { data, layout } = build(); Plotly.react(el, data, layout, config); }
+      if (el && window.Plotly) { const { data, layout } = build(el); Plotly.react(el, data, layout, config); }
     }
   }
 
   // Single-measure bar per model: one series, one color.
   function barChart(id, rows, key, yTitle, fmt, share = false) {
-    draw(id, () => ({
+    draw(id, (el) => ({
       data: [{
         type: 'bar', x: rows.map((r) => r.model_id), y: rows.map((r) => r[key]),
         marker: { color: css('--series-1'), cornerradius: 4 },
         hovertemplate: rows.map((r) => `<b>${esc(r.model_id)}</b><br>${esc(yTitle)}: ${fmt(r[key])}<extra></extra>`),
       }],
-      layout: modelLayout(share ? shareAxis(baseLayout(yTitle)) : baseLayout(yTitle), rows),
+      layout: modelLayout(share ? shareAxis(baseLayout(yTitle)) : baseLayout(yTitle), rows, el),
     }));
   }
-  const modelLayout = (layout, rows) => { modelAxis(layout.xaxis, rows.map((r) => r.model_id)); return layout; };
+  const modelLayout = (layout, rows, el) => { modelAxis(layout.xaxis, rows.map((r) => r.model_id), true, el); return layout; };
   const shareAxis = (layout) => { Object.assign(layout.yaxis, { tickformat: '.0%', range: [0, 1.05] }); return layout; };
 
   function tokenChart(id, rows) {
-    draw(id, () => {
-      const layout = modelLayout(baseLayout('Tokens per request'), rows);
+    draw(id, (el) => {
+      const layout = modelLayout(baseLayout('Tokens per request'), rows, el);
       layout.showlegend = true;
       layout.legend = { orientation: 'h', y: 1.12, x: 0, font: { color: css('--text-primary') } };
       layout.margin.t = 28;
@@ -176,17 +178,18 @@
   }
 
   const SERIES = ['--series-1', '--series-2', '--series-3', '--series-4'];
+  // Legend above the plot, growing upward: Plotly widens the top margin to fit however many rows it wraps to.
   const withLegend = (layout) => {
     layout.showlegend = true;
-    layout.legend = { orientation: 'h', y: 1.14, x: 0, font: { color: css('--text-primary') } };
-    layout.margin.t = 30;
+    layout.legend = { orientation: 'h', yanchor: 'bottom', y: 1.02, x: 0, font: { color: css('--text-primary') } };
+    layout.margin.t = 8;
     return layout;
   };
 
   // Share of each model's context window used by the largest prompt it answered.
   function utilizationChart(id, rows) {
-    draw(id, () => {
-      const layout = modelLayout(baseLayout('Window used'), rows);
+    draw(id, (el) => {
+      const layout = modelLayout(baseLayout('Window used'), rows, el);
       layout.yaxis.tickformat = '.1%';
       return {
         data: [{
@@ -212,8 +215,11 @@
         data: models.map((m, i) => ({
           type: 'scatter', mode: 'lines+markers', name: esc(nameOf(m)),
           x: sizes.map(tokensShort), y: sizes.map((size) => cell(m, size)),
-          line: { color: css(SERIES[i % SERIES.length]), width: 2 },
-          marker: { size: 8, color: css(SERIES[i % SERIES.length]), line: { color: css('--surface-1'), width: 2 } },
+          // Models often share a score, so later lines are thinner and their points smaller: drawn on top,
+          // each leaves the ones beneath visible as a band and a ring.
+          line: { color: css(SERIES[i % SERIES.length]), width: Math.max(6 - 1.5 * i, 1.5) },
+          marker: { size: Math.max(14 - 2.5 * i, 6), color: css(SERIES[i % SERIES.length]),
+                    line: { color: css('--surface-1'), width: 1 } },
           connectgaps: false,
           hovertemplate: `<b>${esc(m)}</b><br>%{x} tokens: %{y:.0%}<extra></extra>`,
         })),

@@ -138,6 +138,10 @@ Next candidates from the review: a requests filter, "$0.75" price format, a "run
 
 - **Short names on charts, full ids in tables.** Chart axes have room for a few words; tables and hovers keep the
   exact id so a reader can still tell variants apart and copy it.
+- **Chart labels wrap to each chart's width.** Model names under bars wrap to fit one category's share of that
+  chart (`wrapWidth` in `site/labels.js`), not to the window width: a third-width desktop card is narrower than a
+  full-width phone chart. Where lines share values (needle chart), later lines are thinner with smaller points so
+  the ones beneath stay visible.
 - **Generic HTTP connector before more UI.** The spec's endpoint registry was stored but never executed; nothing
   else mattered until a registered endpoint could be benchmarked.
 - **Keys by env-var name only.** Keeps secrets out of the database, exports and the public site.

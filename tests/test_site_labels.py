@@ -14,7 +14,7 @@ pytestmark = pytest.mark.skipif(NODE is None, reason='Node.js is not installed')
 
 def run_js(body: str):
     script = f'const L = require({json.dumps(str(LABELS))});\nconsole.log(JSON.stringify((() => {{ {body} }})()));'
-    out = subprocess.run([NODE, '-e', script], capture_output=True, text=True, check=True)
+    out = subprocess.run([NODE, '-e', script], capture_output=True, text=True, encoding='utf-8', check=True)
     # Normalize the narrow no-break space newer ICU versions put before AM/PM.
     return json.loads(out.stdout.replace('\u202f', ' '))
 

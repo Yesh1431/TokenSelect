@@ -92,3 +92,13 @@ def test_retry_of_interrupted_run_with_missing_pairs_stays_interrupted(session):
     rows = repository.get_run_requests(session, prepared.run_id)
     assert [r['status'] for r in rows] == ['success']
     assert repository.get_run(session, prepared.run_id).status == 'interrupted'
+
+
+def test_retry_of_a_model_made_inactive_is_refused(session):
+    runner = BenchmarkRunner(session, connector_builder=flaky_builder(fail_first=2), max_concurrency=1)
+    run_id = asyncio.run(runner.run_benchmark('paid', PROMPTS, [MODEL]))
+    repository.get_model(session, 'm').active_flag = False
+    session.commit()
+    with pytest.raises(BenchmarkError, match='inactive'):
+        runner.prepare_retry(run_id)
+    assert repository.get_run(session, run_id).status == 'completed_with_errors'  # not marked running

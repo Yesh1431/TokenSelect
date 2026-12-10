@@ -70,3 +70,24 @@ def test_public_error_reads_truncated_bodies():
     from src.export import public_error
     cut = 'HTTP 429: {"error":{"message":"Provider returned error","metadata":{"raw":"busy upstream"},"user_id":"us'
     assert public_error(cut) == 'HTTP 429: Provider returned error (busy upstream)'
+
+
+def test_export_keeps_published_runs_missing_from_the_database(session, tmp_path, monkeypatch):
+    runs_dir = tmp_path / 'runs'
+    runs_dir.mkdir()
+    published = {'run_id': 'published', 'benchmark_name': 'free', 'created_at': '2026-01-01T00:00:00'}
+    (runs_dir / 'published.json').write_text(json.dumps({'run': published}))
+    (tmp_path / 'index.json').write_text(json.dumps({'includes_responses': False, 'runs': [published]}))
+
+    run_id = seed(session, monkeypatch)
+    result = export_all(session, tmp_path)
+    assert result['kept'] == ['published'] and result['pruned'] == []
+    index = json.loads((tmp_path / 'index.json').read_text())
+    assert [r['run_id'] for r in index['runs']] == [run_id, 'published']  # newest first
+    assert 'kept' not in index and index['includes_responses'] is False
+    assert sorted(p.name for p in runs_dir.iterdir()) == sorted([f'{run_id}.json', 'published.json'])
+
+    result = export_all(session, tmp_path, prune=True)
+    assert result['pruned'] == ['published'] and result['kept'] == []
+    assert [r['run_id'] for r in json.loads((tmp_path / 'index.json').read_text())['runs']] == [run_id]
+    assert [p.name for p in runs_dir.iterdir()] == [f'{run_id}.json']

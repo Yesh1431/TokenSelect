@@ -51,6 +51,8 @@ async def test_model(model_id: str, body: TestModelRequest = TestModelRequest(),
     model = repository.get_model(session, model_id)
     if model is None:
         raise HTTPException(status_code=404, detail='Model not found')
+    if not model.active_flag:  # frontier models are specs only (invariant 8)
+        raise HTTPException(status_code=400, detail='Model is inactive and is never called')
     config = repository.model_to_dict(model)
     try:
         connector = ConnectorFactory.for_model(config)

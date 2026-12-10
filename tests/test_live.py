@@ -160,3 +160,26 @@ def test_suites_endpoint_reports_request_count_and_pacing(live_client):
     expected = len(build_prompts(SUITE)) * len(SUITE['free_models'])
     assert suites and all(s['requests'] == expected for s in suites)
     assert all(s['requests_per_minute'] == SUITE.get('requests_per_minute') for s in suites)
+
+
+def test_frontier_model_is_refused_on_every_path(live_client, monkeypatch):
+    live_client.post('/catalog/sync?suite=test')
+    calls = []
+    monkeypatch.setattr(ConnectorFactory, 'for_model', staticmethod(lambda config: calls.append(config)))
+    prompts = [{'prompt_text': 'Capital of France?'}]
+
+    by_id = live_client.post('/benchmark/run', json={'name': 'x', 'prompts': prompts,
+                                                     'models': [{'model_id': 'big/frontier'}]})
+    assert by_id.status_code == 400 and 'inactive' in by_id.json()['detail']
+    # An inline config must not switch the synced frontier row back on.
+    inline = live_client.post('/benchmark/run', json={'name': 'x', 'prompts': prompts, 'models': [
+        {'model_id': 'big/frontier', 'provider': 'Anthropic', 'model_name': 'big-frontier'}]})
+    assert inline.status_code == 400
+    # The test route can't take an id with a slash, so check it with a manually registered inactive model.
+    live_client.post('/models', json={'model_id': 'paused', 'provider': 'Anthropic', 'model_name': 'p',
+                                      'active_flag': False})
+    assert live_client.post('/models/paused/test', json={}).status_code == 400
+    assert calls == []
+    with global_db.session_scope() as session:
+        assert repository.get_model(session, 'big/frontier').active_flag is False
+        assert repository.list_runs(session) == []

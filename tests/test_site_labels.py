@@ -49,6 +49,8 @@ def test_chart_labels_use_short_model_names():
           {model_id: 'google/gemma-4-31b-it:free', model_family: 'Google: Gemma 4 31B (free)'},
           {model_id: 'acme/twin-a:free', model_family: 'Acme: Twin (free)'},
           {model_id: 'acme/twin-b:free', model_family: 'Acme: Twin (free)'},
+          {model_id: 'vendor-a/model', model_family: 'A: Model'},
+          {model_id: 'vendor-b/model', model_family: 'B: Model'},
         ];
         const ids = [...catalog.map((m) => m.model_id), 'vendor/not-in-catalog:free'];
         return Object.fromEntries(L.shortNames(ids, catalog));
@@ -58,6 +60,8 @@ def test_chart_labels_use_short_model_names():
         'google/gemma-4-31b-it:free': 'Gemma 4 31B',
         'acme/twin-a:free': 'twin-a',  # same catalog name: fall back to the id
         'acme/twin-b:free': 'twin-b',
+        'vendor-a/model': 'vendor-a/model',  # shortened ids clash too: keep the full id
+        'vendor-b/model': 'vendor-b/model',
         'vendor/not-in-catalog:free': 'not-in-catalog',
     }
 

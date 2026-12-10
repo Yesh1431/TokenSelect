@@ -21,7 +21,7 @@
   const idShort = (id) => String(id).replace(/^[^/]*\//, '').replace(/:[^:]*$/, '');
 
   // Short chart labels from catalog names ("NVIDIA: Nemotron 3 Ultra (free)" → "Nemotron 3 Ultra"),
-  // falling back to the id without provider and tag. Labels that would clash keep the shortened id.
+  // falling back to the id without provider and tag, and to the full id while labels still clash.
   function shortNames(ids, catalog = []) {
     const family = new Map(catalog.map((m) => [m.model_id, m.model_family]));
     const name = (id) => {
@@ -29,9 +29,14 @@
       const clean = f && f.replace(/^[^:]*:\s*/, '').replace(/\s*\((free|beta|preview)\)$/i, '').trim();
       return clean || idShort(id);
     };
-    const labels = ids.map(name);
-    return new Map(ids.map((id, i) => [id,
-      labels.filter((l) => l === labels[i]).length > 1 ? idShort(id) : labels[i]]));
+    // Each pass only touches labels that still clash: catalog name, then id without provider and tag, then full id.
+    const steps = [name, idShort, String];
+    const labels = ids.map(steps[0]);
+    for (const step of steps.slice(1)) {
+      const clash = labels.map((l) => labels.filter((x) => x === l).length > 1);
+      clash.forEach((c, i) => { if (c) labels[i] = step(ids[i]); });
+    }
+    return new Map(ids.map((id, i) => [id, labels[i]]));
   }
 
   // Break a label into lines of at most `max` characters at spaces, for horizontal axis ticks.

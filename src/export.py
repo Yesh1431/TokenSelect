@@ -58,6 +58,17 @@ def public_error(message: Optional[str]) -> Optional[str]:
     return f'{match.group(1)}: {text}' + (f' ({str(raw).strip()[:200]})' if isinstance(raw, str) and raw else '')
 
 
+def strip_responses(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove prompt text, responses and raw provider error bodies from an exported run document."""
+    return {
+        **data,
+        'prompts': [{k: v for k, v in p.items() if k != 'prompt_text'} for p in data.get('prompts', [])],
+        'results': [{**{k: v for k, v in r.items() if k != 'response_text'},
+                     **({'error_message': public_error(r['error_message'])} if 'error_message' in r else {})}
+                    for r in data.get('results', [])],
+    }
+
+
 def _write(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(jsonable(data), indent=2) + '\n', encoding='utf-8')
@@ -154,7 +165,8 @@ def export_all(
     """Write ``index.json``, ``models.json`` and ``runs/<id>.json`` under ``out_dir``.
 
     Runs already in ``out_dir`` that this export doesn't write (e.g. published runs missing from this
-    database) are kept and stay in the index. ``prune=True`` deletes them instead. The result's ``kept``
+    database) are kept and stay in the index, stripped like this export unless it includes responses.
+    ``prune=True`` deletes them instead. The result's ``kept``
     and ``pruned`` list those run ids; neither key is written to ``index.json``.
     """
     out_dir = Path(out_dir)
@@ -173,8 +185,10 @@ def export_all(
                 pruned.append(path.stem)
         others = []
     elif others:
-        # Kept files may hold responses from an earlier --include-responses export.
-        index['includes_responses'] = include_responses or bool(old_index.get('includes_responses'))
+        if not include_responses:  # an earlier --include-responses export may have written them
+            for summary in others:
+                path = runs_dir / f"{summary['run_id']}.json"
+                _write(path, strip_responses(json.loads(path.read_text(encoding='utf-8'))))
         index['runs'] = sorted(jsonable(index['runs']) + others, key=lambda r: r.get('created_at') or '',
                                reverse=True)
 

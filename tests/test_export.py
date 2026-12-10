@@ -91,3 +91,15 @@ def test_export_keeps_published_runs_missing_from_the_database(session, tmp_path
     assert result['pruned'] == ['published'] and result['kept'] == []
     assert [r['run_id'] for r in json.loads((tmp_path / 'index.json').read_text())['runs']] == [run_id]
     assert [p.name for p in runs_dir.iterdir()] == [f'{run_id}.json']
+
+
+def test_default_export_strips_kept_runs_from_a_responses_export(session, tmp_path, monkeypatch):
+    old_run = seed(session, monkeypatch)
+    export_all(session, tmp_path, run_ids=[old_run], include_responses=True)
+    new_run = seed(session, monkeypatch)
+
+    result = export_all(session, tmp_path, run_ids=[new_run])  # the old run is kept, not re-exported
+    assert result['kept'] == [old_run] and result['includes_responses'] is False
+    kept = (tmp_path / 'runs' / f'{old_run}.json').read_text()
+    assert 'Paris is the answer' not in kept and 'Top secret prompt' not in kept
+    assert json.loads(kept)['results'][0]['status'] == 'success'

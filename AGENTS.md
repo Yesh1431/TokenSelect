@@ -161,7 +161,8 @@ maintainer's go-ahead.
 11. A run is retried only when it isn't `running`, and a retry never marks a run `completed` while planned pairs
    still have no row (`total_requests`): such a run stays `interrupted`.
 12. The export never deletes published runs by default: runs in the output folder that the database lacks stay
-   in `index.json`. Only `--prune` deletes them, and it prints their ids.
+   in `index.json`, stripped as in invariant 6 unless this export uses `--include-responses`. Only `--prune`
+   deletes them, and it prints their ids.
 
 ## Definition of done
 

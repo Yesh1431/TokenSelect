@@ -160,7 +160,9 @@ python -m http.server 8080 --directory site
 
 Open http://localhost:8080. By default the export leaves out endpoint URLs, key variable names, prompts,
 responses and raw provider error bodies; add `--include-responses` to include them. Use `--run RUN_ID` (repeatable) to export
-selected runs.
+selected runs. Runs already in the output folder that this database doesn't have are kept, so a fresh database
+can't wipe the published runs (they are stripped the same way unless you add `--include-responses`); add `--prune`
+to delete them (the export lists the run ids it deletes).
 
 ### Publish with GitHub Pages
 

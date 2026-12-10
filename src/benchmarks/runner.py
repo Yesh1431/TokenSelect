@@ -70,18 +70,22 @@ class BenchmarkRunner:
 
     def resolve_models(self, models: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Return full configs. Inline configs (with provider + model_name) are upserted
-        into the registry; bare ``{'model_id': ...}`` entries must already be registered."""
+        into the registry; bare ``{'model_id': ...}`` entries must already be registered.
+
+        Inactive models (frontier models are synced inactive) are refused, and an inline
+        config can't reactivate one: every run and retry passes through here."""
         resolved = []
         for entry in models:
             model_id = entry.get('model_id')
             if not model_id:
                 raise BenchmarkError('Each model needs a model_id')
+            model = repository.get_model(self.session, model_id)
+            if (model is not None and not model.active_flag) or entry.get('active_flag') is False:
+                raise BenchmarkError(f'Model is inactive and is never benchmarked: {model_id}')
             if entry.get('provider') and entry.get('model_name'):
                 model = repository.upsert_model(self.session, entry)
-            else:
-                model = repository.get_model(self.session, model_id)
-                if model is None:
-                    raise BenchmarkError(f'Model not registered: {model_id}')
+            elif model is None:
+                raise BenchmarkError(f'Model not registered: {model_id}')
             resolved.append(repository.model_to_dict(model))
         return resolved
 

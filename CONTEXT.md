@@ -143,6 +143,13 @@ detail view.
   answered half its requests: there is no speed pick and `notes` says why. `prepare_retry` refuses a run that is
   `running`, so two retries can't overwrite each other's rows. A retry of an interrupted run whose planned pairs
   never all started ends `interrupted`, not `completed`, because the missing pairs still have no result.
+- **Two gaps from the December 5 review closed.** The frontier guard lived only in `prepare_suite`, so
+  `POST /benchmark/run`, `POST /models/{id}/test` and retries could still call an inactive (frontier) model, and an
+  inline config in a benchmark request could switch one back on. The check now sits in
+  `BenchmarkRunner.resolve_models`, which every run and retry passes through, plus the test route. The export used
+  to delete `site/data/runs` and rewrite it from the current database, so exporting from a fresh database wiped
+  the published runs. It now keeps runs the database lacks (in the index too, newest first) and deletes them only
+  with `--prune`.
 - **Free models benchmarked, frontier as specs.** The budget is $0, so frontier models can't be called. They
   are compared on what is published (context window, price) and labeled "not benchmarked" everywhere, rather
   than mixed with numbers we didn't measure.

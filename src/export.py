@@ -3,6 +3,7 @@
     python -m src.export --out site/data                 # all runs
     python -m src.export --out site/data --run RUN_ID    # selected runs
     python -m src.export --out site/data --include-responses
+    python -m src.export --out site/data --prune         # also drop runs this database doesn't have
 
 By default the export leaves out endpoint URLs, API-key env var names, prompt text,
 model responses and raw provider error bodies, because the published site may be public.
@@ -12,7 +13,6 @@ import argparse
 import json
 import math
 import re
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -56,6 +56,17 @@ def public_error(message: Optional[str]) -> Optional[str]:
         text, raw = (m.group(1) if m else None for m in found.values())
     text = str(text or 'provider error').strip()
     return f'{match.group(1)}: {text}' + (f' ({str(raw).strip()[:200]})' if isinstance(raw, str) and raw else '')
+
+
+def strip_responses(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove prompt text, responses and raw provider error bodies from an exported run document."""
+    return {
+        **data,
+        'prompts': [{k: v for k, v in p.items() if k != 'prompt_text'} for p in data.get('prompts', [])],
+        'results': [{**{k: v for k, v in r.items() if k != 'response_text'},
+                     **({'error_message': public_error(r['error_message'])} if 'error_message' in r else {})}
+                    for r in data.get('results', [])],
+    }
 
 
 def _write(path: Path, data: Any) -> None:
@@ -149,19 +160,43 @@ def export_all(
     run_ids: Optional[List[str]] = None,
     include_responses: bool = False,
     label: Optional[str] = None,
+    prune: bool = False,
 ) -> Dict[str, Any]:
-    """Write ``index.json``, ``models.json`` and ``runs/<id>.json`` under ``out_dir``."""
+    """Write ``index.json``, ``models.json`` and ``runs/<id>.json`` under ``out_dir``.
+
+    Runs already in ``out_dir`` that this export doesn't write (e.g. published runs missing from this
+    database) are kept and stay in the index, stripped like this export unless it includes responses.
+    ``prune=True`` deletes them instead. The result's ``kept``
+    and ``pruned`` list those run ids; neither key is written to ``index.json``.
+    """
     out_dir = Path(out_dir)
     runs_dir = out_dir / 'runs'
-    if runs_dir.exists():
-        shutil.rmtree(runs_dir)  # drop runs that are no longer exported
-
     index, runs = build_index(session, run_ids, include_responses, label)
+
+    old_path = out_dir / 'index.json'
+    old_index = json.loads(old_path.read_text(encoding='utf-8')) if old_path.exists() else {}
+    others = [r for r in old_index.get('runs', [])
+              if r['run_id'] not in runs and (runs_dir / f"{r['run_id']}.json").exists()]
+    pruned = []
+    if prune:
+        for path in sorted(runs_dir.glob('*.json')) if runs_dir.exists() else []:
+            if path.stem not in runs:
+                path.unlink()
+                pruned.append(path.stem)
+        others = []
+    elif others:
+        if not include_responses:  # an earlier --include-responses export may have written them
+            for summary in others:
+                path = runs_dir / f"{summary['run_id']}.json"
+                _write(path, strip_responses(json.loads(path.read_text(encoding='utf-8'))))
+        index['runs'] = sorted(jsonable(index['runs']) + others, key=lambda r: r.get('created_at') or '',
+                               reverse=True)
+
     for run_id, data in runs.items():
         _write(runs_dir / f'{run_id}.json', data)
     _write(out_dir / 'index.json', index)
     _write(out_dir / 'models.json', {'models': export_models(session)})
-    return index
+    return {**index, 'kept': [r['run_id'] for r in others], 'pruned': pruned}
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -172,12 +207,18 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument('--include-responses', action='store_true',
                         help='include prompt text and model responses (they become public if you publish)')
     parser.add_argument('--label', help='optional label shown on the site, e.g. "demo data"')
+    parser.add_argument('--prune', action='store_true',
+                        help='delete runs in the output directory that this export does not write')
     args = parser.parse_args(argv)
 
     database = init_db()
     with database.session_scope() as session:
-        index = export_all(session, Path(args.out), args.runs, args.include_responses, args.label)
-    print(f"Exported {len(index['runs'])} run(s) to {args.out}")
+        result = export_all(session, Path(args.out), args.runs, args.include_responses, args.label, args.prune)
+    print(f"Exported {len(result['runs']) - len(result['kept'])} run(s) to {args.out}")
+    if result['kept']:
+        print(f"Kept {len(result['kept'])} run(s) already there (--prune drops them): {', '.join(result['kept'])}")
+    if result['pruned']:
+        print(f"Deleted {len(result['pruned'])} run(s): {', '.join(result['pruned'])}")
 
 
 if __name__ == '__main__':
